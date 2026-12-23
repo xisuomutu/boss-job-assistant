@@ -210,8 +210,19 @@ export const SELECTORS = Object.freeze({
   modal: Object.freeze({
     containers: [
       '.greet-boss-dialog',
+      '.greet-boss-layer',
+      '.greet-dialog',
+      '.startchat-dialog',
+      '.start-chat-dialog',
+      '.chat-dialog',
+      '.im-dialog',
+      '.dialog-boss',
+      '.boss-layer__wrapper',
+      '.boss-layer__content',
+      '.boss-layer',
       '.dialog-wrap',
       '.dialog-container',
+      '.dialog-con',
       '.boss-popup',
       '.boss-dialog',
       '.el-dialog',
@@ -228,6 +239,7 @@ export const SELECTORS = Object.freeze({
     ],
     overlays: [
       '.dialog-layer',
+      '.boss-layer__mask',
       '.boss-popup-mask',
       '.modal-mask',
       '.modal-backdrop',
@@ -240,6 +252,8 @@ export const SELECTORS = Object.freeze({
       '.btn',
       '.btn-sure',
       '.btn-cancel',
+      '.btn-outline',
+      '.btn-primary',
       '.cancel-btn',
       '.default-btn',
       'span.btn'

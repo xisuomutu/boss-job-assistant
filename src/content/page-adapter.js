@@ -638,7 +638,17 @@ export function inspectActionButton(doc = null, win = null) {
   }
 
   if (exactReady.length === 1) {
-    const target = exactReady[0];
+    let target = exactReady[0];
+    // 若命中的是外层包装容器而非原生 <a>/<button>，优先下钻到唯一同名内层可点击元素
+    const tagUpper = String(target.tagName || '').toUpperCase();
+    if (tagUpper !== 'A' && tagUpper !== 'BUTTON' && typeof target.querySelectorAll === 'function') {
+      const innerInteractive = Array.from(target.querySelectorAll('a, button')).filter(
+        (child) => isElementVisible(child, w) && getElementText(child) === '立即沟通'
+      );
+      if (innerInteractive.length === 1) {
+        target = innerInteractive[0];
+      }
+    }
     const isDisabled =
       Boolean(target.disabled) ||
       target.getAttribute?.('aria-disabled') === 'true' ||
@@ -845,9 +855,84 @@ export function verifyDetailMatchesCard(card, detail) {
   return { matched: true, reason: '' };
 }
 
+/** 零 class 依赖文本锚点查找：在可见 DOM 中定位包含「已向BOSS发送消息」的最小独立弹窗容器 */
+function findGreetSuccessModalByTextAnchor(doc, win) {
+  const root = doc?.body || doc;
+  if (!root || typeof root.querySelectorAll !== 'function') return null;
+
+  let nodes = [];
+  try {
+    nodes = Array.from(root.querySelectorAll('div, section, article, aside, form'));
+  } catch {
+    return null;
+  }
+
+  const withStay = [];
+  const onlyHeader = [];
+
+  for (const el of nodes) {
+    if (!el || el === doc.body || el === doc.documentElement) continue;
+    if (!isElementVisible(el, win)) continue;
+    const txt = getElementText(el);
+    if (!txt || txt.length > 600) continue;
+    if (!isGreetSuccessModalElement(el)) continue;
+
+    if (txt.includes(SELECTORS.modal.stayHereText)) {
+      withStay.push({ el, len: txt.length });
+    } else {
+      onlyHeader.push({ el, len: txt.length });
+    }
+  }
+
+  const pickSmallest = (candidates) => {
+    if (candidates.length === 0) return null;
+    // 优先选不包含其他候选者的最内层最小容器
+    const innermost = candidates.filter(
+      (item) =>
+        !candidates.some(
+          (other) =>
+            other.el !== item.el &&
+            typeof item.el.contains === 'function' &&
+            item.el.contains(other.el)
+        )
+    );
+    const pool = innermost.length > 0 ? innermost : candidates;
+    pool.sort((a, b) => a.len - b.len);
+    return pool[0].el;
+  };
+
+  return pickSmallest(withStay) || pickSmallest(onlyHeader);
+}
+
+/** 在弹窗容器内唯一定位「留在此页」按钮（兼容 <button><span>留在此页</span></button> 嵌套结构） */
+function locateStayHereButtons(modalEl, win) {
+  const matched = dedupeNestedElements(
+    findAll(SELECTORS.modal.clickable, modalEl, { visibleOnly: true, merge: true, win })
+  ).filter((el) => {
+    const txt = getElementText(el);
+    return txt === SELECTORS.modal.stayHereText && !txt.includes(SELECTORS.modal.continueChatText);
+  });
+
+  if (matched.length > 0) {
+    return matched;
+  }
+
+  // 兜底：当「留在此页」由自定义 class 的 span/div 实现时，在弹窗内精确按文案匹配
+  if (typeof modalEl.querySelectorAll !== 'function') return [];
+  const rawFallback = Array.from(modalEl.querySelectorAll('button, a, [role="button"], span, div')).filter(
+    (el) => {
+      if (!isElementVisible(el, win)) return false;
+      const txt = getElementText(el);
+      return txt === SELECTORS.modal.stayHereText && !txt.includes(SELECTORS.modal.continueChatText);
+    }
+  );
+  return dedupeNestedElements(rawFallback);
+}
+
 /**
  * 7. 查找实测确认弹窗（含「已向BOSS发送消息」）并唯一定位「留在此页」按钮
  * 严格排除「继续沟通」按钮，绝不误点
+ * 采用两级识别：优先预设弹窗选择器 → 零 class 依赖可见文本锚点兜底
  */
 export function findGreetSuccessModal(doc = null, win = null) {
   const d = getDefaultDoc(doc);
@@ -860,22 +945,12 @@ export function findGreetSuccessModal(doc = null, win = null) {
     findAll(SELECTORS.modal.containers, d, { visibleOnly: true, merge: true, win: w })
   );
 
-  const successModal = modals.find((m) => isGreetSuccessModalElement(m));
+  const successModal = modals.find((m) => isGreetSuccessModalElement(m)) || findGreetSuccessModalByTextAnchor(d, w);
   if (!successModal) {
     return { found: false, modalElement: null, stayButton: null, ambiguousStayButton: false };
   }
 
-  const clickableNodes = dedupeNestedElements(
-    findAll(SELECTORS.modal.clickable, successModal, { visibleOnly: true, merge: true, win: w })
-  );
-
-  const stayButtons = clickableNodes.filter((el) => {
-    const txt = getElementText(el);
-    return (
-      txt === SELECTORS.modal.stayHereText &&
-      !txt.includes(SELECTORS.modal.continueChatText)
-    );
-  });
+  const stayButtons = locateStayHereButtons(successModal, w);
 
   if (stayButtons.length === 1) {
     return {
@@ -1112,6 +1187,7 @@ export function collectDomDiagnostics(doc = null, win = null) {
   const btnInspection = inspectActionButton(d, w);
 
   const actionButtonTexts = [];
+  const actionButtonDetails = [];
   const rawBtns = findAll(SELECTORS.detail.actionButtons, d, {
     visibleOnly: true,
     merge: true,
@@ -1120,6 +1196,13 @@ export function collectDomDiagnostics(doc = null, win = null) {
   for (const btn of rawBtns.slice(0, 5)) {
     const txt = getElementText(btn).slice(0, 24);
     if (txt && !actionButtonTexts.includes(txt)) actionButtonTexts.push(txt);
+    if (actionButtonDetails.length < 4) {
+      actionButtonDetails.push({
+        tag: String(btn.tagName || '').toLowerCase(),
+        className: cleanText(typeof btn.className === 'string' ? btn.className : '').slice(0, 60),
+        text: txt
+      });
+    }
   }
 
   const visibleDialogs = findAll(SELECTORS.modal.containers, d, {
@@ -1135,6 +1218,19 @@ export function collectDomDiagnostics(doc = null, win = null) {
     }
   }
 
+  const greetModal = findGreetSuccessModal(d, w);
+  const bodyText = getElementText(d.body);
+  const bodyHasGreetSuccessText = SELECTORS.modal.greetSuccessTexts.some((t) =>
+    bodyText.toLowerCase().includes(t.toLowerCase())
+  );
+  const modalNode = greetModal.modalElement;
+  const greetModalTagClass = modalNode
+    ? `${String(modalNode.tagName || '').toLowerCase()}.${cleanText(typeof modalNode.className === 'string' ? modalNode.className : '').replace(/\s+/g, '.')}`.slice(
+        0,
+        80
+      )
+    : null;
+
   return {
     pathname,
     pageType: page.pageType,
@@ -1147,8 +1243,13 @@ export function collectDomDiagnostics(doc = null, win = null) {
     detailBoxVisible: Boolean(detailContainer),
     actionButtonStatus: btnInspection.status,
     actionButtonTexts,
+    actionButtonDetails,
     visibleDialogCount: visibleDialogs.length,
-    visibleDialogSnippets
+    visibleDialogSnippets,
+    bodyHasGreetSuccessText,
+    greetModalFound: Boolean(greetModal.found),
+    greetModalStayButtonFound: Boolean(greetModal.stayButton),
+    greetModalTagClass
   };
 }
 

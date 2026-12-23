@@ -2067,3 +2067,101 @@ test('36. 日志与备份导出统一归档至 boss-job-assistant-logs 子目录
     'boss-job-assistant-logs/boss-job-assistant-backup-2026-12-23_17-35-09.json'
   );
 });
+
+test('37. 确认弹窗零 class 依赖文本锚点兜底（兼容未知 BOSS 弹窗类名与嵌套 span 按钮）', () => {
+  const stayInnerSpan = new MiniElement('span', { text: '留在此页' });
+  const stayLink = new MiniElement('a', {
+    classes: ['unknown-stay-btn'],
+    children: [stayInnerSpan]
+  });
+  const continueLink = new MiniElement('a', {
+    classes: ['unknown-chat-btn'],
+    text: '继续沟通'
+  });
+
+  // 故意使用完全不在 SELECTORS.modal.containers 中的未知类名
+  const customModal = new MiniElement('div', {
+    classes: ['boss-v9-unlisted-overlay-card'],
+    children: [
+      new MiniElement('div', { classes: ['hd'], text: '已向BOSS发送消息' }),
+      new MiniElement('div', { classes: ['bd'], text: '你好呀，这个岗位我很感兴趣' }),
+      new MiniElement('div', { classes: ['ft'], children: [stayLink, continueLink] })
+    ]
+  });
+
+  const env = createMiniDocument({
+    url: 'https://www.zhipin.com/web/geek/jobs',
+    bodyChildren: [
+      new MiniElement('div', {
+        classes: ['job-detail-box'],
+        children: [
+          new MiniElement('div', {
+            classes: ['op-btn-chat'],
+            children: [new MiniElement('a', { classes: ['inner-chat-link'], text: '立即沟通' })]
+          })
+        ]
+      }),
+      customModal
+    ]
+  });
+
+  const found = findGreetSuccessModal(env.doc, env.win);
+  assert.equal(found.found, true, '必须通过文本锚点识别出未知 class 的确认弹窗');
+  assert.equal(found.modalElement, customModal);
+  assert.equal(found.ambiguousStayButton, false, '嵌套 span 不得造成留在此页按钮歧义');
+  assert.equal(found.stayButton, stayLink, '必须唯一定位外层 <a> 留在此页按钮，绝不误点继续沟通');
+
+  // 同时校验 inspectActionButton 自动下钻到内层 <a>
+  const btn = inspectActionButton(env.doc, env.win);
+  assert.equal(btn.status, 'ready');
+  assert.equal(btn.element?.tagName, 'A');
+
+  // 校验诊断快照包含 bodyHasGreetSuccessText 与真实容器类名
+  const diag = collectDomDiagnostics(env.doc, env.win);
+  assert.equal(diag.bodyHasGreetSuccessText, true);
+  assert.equal(diag.greetModalFound, true);
+  assert.equal(diag.greetModalStayButtonFound, true);
+  assert.ok(diag.greetModalTagClass?.includes('boss-v9-unlisted-overlay-card'));
+});
+
+test('38. 点击立即沟通后无弹窗但按钮直接切换为「继续沟通」：可验证确认发送成功且不误判结果未知', async () => {
+  const job = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/BTN_TRANS_01.html',
+    domJobId: 'BTN_TRANS_01',
+    company: '天瞳智行测试'
+  });
+
+  let buttonNowCommunicated = false;
+  const harness = await createExecutorTestHarness({
+    batches: [[job]],
+    behavior: { suppressConfirmModal: true }
+  });
+
+  const origInspect = harness.executor.adapter.inspectActionButton;
+  harness.executor.adapter.inspectActionButton = () => {
+    if (buttonNowCommunicated) {
+      return {
+        status: 'already_communicated',
+        element: null,
+        text: '继续沟通',
+        reason: '按钮已切换为继续沟通'
+      };
+    }
+    const res = origInspect();
+    if (res.status === 'ready' && res.element) {
+      const origClick = res.element.click.bind(res.element);
+      res.element.click = () => {
+        origClick();
+        buttonNowCommunicated = true;
+      };
+    }
+    return res;
+  };
+
+  await harness.executor.start();
+  await harness.executor.waitForIdle();
+
+  assert.equal(harness.executor.getSnapshot().status, EXEC_STATUS.COMPLETED);
+  const records = await harness.storage.getRecordsMap();
+  assert.equal(records['job:BTN_TRANS_01']?.status, JOB_STATUS.SENT);
+});

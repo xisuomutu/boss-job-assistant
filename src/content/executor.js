@@ -1552,7 +1552,10 @@ export class AutoExecutor {
       return false;
     }
 
-    // Step 4: 见到「已向BOSS发送消息」→ 立即落盘 sent
+    // Step 4: 见到「已向BOSS发送消息」或按钮明确变为「继续沟通」→ 立即落盘 sent
+    const sentReason = confirmOutcome.confirmedByButtonChange
+      ? `自动打招呼成功（按钮已切换为继续沟通；得分 ${evalRes.totalScore}，完整度 ${evalRes.completeness}%）`
+      : `自动打招呼成功（得分 ${evalRes.totalScore}，完整度 ${evalRes.completeness}%）`;
     await this._upsertRecordLocal({
       ...recordBase,
       status: JOB_STATUS.SENT,
@@ -1569,9 +1572,14 @@ export class AutoExecutor {
       company: evalRes.company,
       score: evalRes.totalScore,
       status: JOB_STATUS.SENT,
-      reason: `自动打招呼成功（得分 ${evalRes.totalScore}，完整度 ${evalRes.completeness}%）`
+      reason: sentReason
     });
     this._emitUpdate();
+
+    // 若平台未弹确认框而是直接将按钮变为「继续沟通」，无需点击「留在此页」
+    if (confirmOutcome.confirmedByButtonChange && !confirmOutcome.modal) {
+      return true;
+    }
 
     // Step 5: 唯一定位并点击「留在此页」（绝不误点「继续沟通」），等待弹窗关闭（3000ms）
     const modal = confirmOutcome.modal;
@@ -1648,36 +1656,53 @@ export class AutoExecutor {
     return { ok: false, aborted: true, reason: '执行已中止' };
   }
 
-  /** 等待「已向BOSS发送消息」实测确认弹窗（6000ms） */
+  /** 等待「已向BOSS发送消息」实测确认弹窗，或明确观测到按钮切换为「继续沟通」（6000ms） */
   async _waitForGreetConfirmModal(signal) {
     const deadline = this.nowFn() + Math.max(20, this.timings.modalConfirmTimeoutMs);
+    let buttonChangedSince = null;
+    const buttonConfirmGraceMs = Math.min(400, Math.max(20, Math.floor(this.timings.modalConfirmTimeoutMs / 4)));
 
     while (!signal.aborted && this.isActive()) {
       const modal = this.adapter.findGreetSuccessModal();
       if (modal?.found) {
-        return { found: true, modal, aborted: false, blocker: null };
+        return { found: true, modal, confirmedByButtonChange: false, aborted: false, blocker: null };
       }
 
       const risk = this.adapter.detectRiskOrBlocker();
       if (risk.blocked) {
-        return { found: false, modal: null, aborted: false, blocker: risk };
+        return { found: false, modal: null, confirmedByButtonChange: false, aborted: false, blocker: risk };
+      }
+
+      // 辅助可验证回执：点击前已校验为「立即沟通」，若无风控弹窗且平台主动将按钮切换为「继续沟通」，宽限期后确认为已发送
+      const postBtn = this.adapter.inspectActionButton?.();
+      if (postBtn?.status === 'already_communicated') {
+        if (buttonChangedSince === null) {
+          buttonChangedSince = this.nowFn();
+        } else if (this.nowFn() - buttonChangedSince >= buttonConfirmGraceMs) {
+          return { found: true, modal: null, confirmedByButtonChange: true, aborted: false, blocker: null };
+        }
+      } else {
+        buttonChangedSince = null;
       }
 
       if (this.nowFn() >= deadline) {
-        return { found: false, modal: null, aborted: false, blocker: null };
+        if (buttonChangedSince !== null) {
+          return { found: true, modal: null, confirmedByButtonChange: true, aborted: false, blocker: null };
+        }
+        return { found: false, modal: null, confirmedByButtonChange: false, aborted: false, blocker: null };
       }
 
       try {
         await sleep(Math.min(this.timings.pollIntervalMs, Math.max(1, deadline - this.nowFn())), signal);
       } catch (err) {
         if (isAbortError(err)) {
-          return { found: false, modal: null, aborted: true, blocker: null };
+          return { found: false, modal: null, confirmedByButtonChange: false, aborted: true, blocker: null };
         }
         throw err;
       }
     }
 
-    return { found: false, modal: null, aborted: true, blocker: null };
+    return { found: false, modal: null, confirmedByButtonChange: false, aborted: true, blocker: null };
   }
 
   /** 等待「已向BOSS发送消息」弹窗关闭（3000ms） */
