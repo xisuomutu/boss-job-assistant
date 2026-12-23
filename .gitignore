@@ -1,0 +1,23 @@
+# 导出的测试运行日志与数据备份（统一存放在 logs/ 目录，仅保留空目录占位符）
+logs/*
+!logs/.gitkeep
+boss-job-assistant-logs-*.json
+boss-job-assistant-backup-*.json
+*.log
+
+# 扩展打包与签名产物
+*.zip
+*.crx
+*.pem
+
+# 操作系统与编辑器临时文件
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 依赖目录（本项目零依赖，防止误提交）
+node_modules/

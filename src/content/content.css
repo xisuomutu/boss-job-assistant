@@ -1,0 +1,103 @@
+/* Boss 智能求职助手 v1.1 - 页面轻量非遮挡角标与卡片定位样式
+ * 严格限定 .bja-* 命名空间，绝不修改平台列表顺序、绝不覆盖原操作按钮
+ */
+
+.bja-card-host {
+  position: relative !important;
+}
+
+.bja-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 170px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  user-select: none;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-sizing: border-box;
+}
+
+.bja-badge--ready {
+  background: rgba(14, 116, 144, 0.94);
+  color: #ffffff;
+}
+
+.bja-badge--candidate {
+  background: rgba(13, 148, 136, 0.92);
+  color: #ffffff;
+}
+
+.bja-badge--sending {
+  background: rgba(2, 132, 199, 0.94);
+  color: #ffffff;
+}
+
+.bja-badge--sent {
+  background: rgba(21, 128, 61, 0.94);
+  color: #ffffff;
+}
+
+.bja-badge--replied {
+  background: rgba(3, 105, 161, 0.94);
+  color: #ffffff;
+}
+
+.bja-badge--interview {
+  background: rgba(67, 56, 202, 0.94);
+  color: #ffffff;
+}
+
+.bja-badge--skipped,
+.bja-badge--excluded,
+.bja-badge--rejected {
+  background: rgba(100, 116, 139, 0.9);
+  color: #ffffff;
+}
+
+.bja-badge--parse_failed {
+  background: rgba(153, 27, 27, 0.92);
+  color: #ffffff;
+}
+
+.bja-badge--already_communicated,
+.bja-badge--external_processed {
+  background: rgba(71, 85, 105, 0.92);
+  color: #ffffff;
+}
+
+.bja-badge--needs_confirm {
+  background: rgba(180, 83, 9, 0.94);
+  color: #ffffff;
+}
+
+.bja-badge--unknown_result {
+  background: rgba(194, 65, 12, 0.95);
+  color: #ffffff;
+}
+
+.bja-badge--failed {
+  background: rgba(185, 28, 28, 0.95);
+  color: #ffffff;
+}
+
+.bja-highlight-pulse {
+  outline: 2px solid #00bebd !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(0, 190, 189, 0.28) !important;
+  transition: box-shadow 0.25s ease, outline-color 0.25s ease;
+}

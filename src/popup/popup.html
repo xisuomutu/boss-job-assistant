@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BOSS 求职辅助助手</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="pop-app">
+    <header class="pop-header">
+      <div class="pop-brand">
+        <span class="pop-dot" id="pop-status-dot" aria-hidden="true"></span>
+        <h1 class="pop-title">BOSS 求职辅助助手</h1>
+      </div>
+      <span class="pop-version" id="popup-version">v-</span>
+    </header>
+
+    <section class="pop-metrics" aria-label="核心统计指标">
+      <div class="metric-box">
+        <span class="metric-label">今日沟通</span>
+        <strong class="metric-value" id="pop-today">0 / 300</strong>
+      </div>
+      <div class="metric-box">
+        <span class="metric-label">累计沟通</span>
+        <strong class="metric-value" id="pop-total">0</strong>
+      </div>
+      <div class="metric-box metric-accent">
+        <span class="metric-label">累计回复率</span>
+        <strong class="metric-value" id="pop-reply-rate">0.0%</strong>
+      </div>
+      <div class="metric-box metric-green">
+        <span class="metric-label">约面试数</span>
+        <strong class="metric-value" id="pop-interview">0</strong>
+      </div>
+    </section>
+
+    <section class="pop-toggle-card">
+      <div class="toggle-row">
+        <div class="toggle-text">
+          <strong class="toggle-title">自动打招呼总开关</strong>
+          <span class="toggle-sub" id="pop-master-desc">默认关闭，受监督运行</span>
+        </div>
+        <label class="switch" aria-label="自动打招呼总开关">
+          <input type="checkbox" id="pop-master-toggle">
+          <span class="switch-slider"></span>
+        </label>
+      </div>
+      <div class="pop-warn" id="pop-onboarding-warn" hidden>
+        请先打开侧边栏，完成风险告知与 BOSS 默认招呼语确认后再开启总开关。
+      </div>
+      <div class="pop-feedback" id="pop-feedback" hidden></div>
+    </section>
+
+    <footer class="pop-actions">
+      <button type="button" class="btn btn-primary" id="btn-open-sidepanel">打开侧边栏</button>
+      <button type="button" class="btn btn-outline" id="btn-open-options">规则设置</button>
+    </footer>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

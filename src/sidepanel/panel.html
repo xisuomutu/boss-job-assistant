@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BOSS 求职辅助助手 - 侧边栏</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <div class="sp-app">
+    <!-- 顶部固定状态条 -->
+    <header class="sp-header">
+      <div class="sp-header-top">
+        <div class="sp-brand">
+          <span class="sp-brand-dot" id="brand-status-dot" aria-hidden="true"></span>
+          <h1 class="sp-brand-title">BOSS 求职辅助助手</h1>
+          <span class="sp-version" id="sp-version"></span>
+        </div>
+        <div class="sp-header-actions">
+          <button type="button" class="btn btn-icon" id="btn-refresh-all" title="刷新当前页面与统计状态" aria-label="刷新状态">
+            <span aria-hidden="true">↻</span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btn-open-options">规则设置</button>
+        </div>
+      </div>
+
+      <div class="sp-status-badges">
+        <span class="badge badge-muted" id="badge-page-status" title="当前激活标签页识别状态">检测页面中...</span>
+        <span class="badge badge-muted" id="badge-master-status">总开关：关闭</span>
+        <span class="badge badge-idle" id="badge-exec-status">空闲</span>
+      </div>
+
+      <div class="sp-top-metrics">
+        <div class="top-metric">
+          <div class="top-metric-row">
+            <span class="top-metric-label">今日进度</span>
+            <strong class="top-metric-val" id="top-today-progress">0 / 300</strong>
+          </div>
+          <div class="mini-progress">
+            <div class="mini-progress-fill" id="top-today-bar"></div>
+          </div>
+        </div>
+        <div class="top-metric top-metric-rate">
+          <span class="top-metric-label">累计回复率</span>
+          <strong class="top-metric-val text-teal" id="top-response-rate">0.0%</strong>
+        </div>
+      </div>
+    </header>
+
+    <!-- 持续展示的阻断告警横幅（不自动消失） -->
+    <section class="blocker-banner" id="blocker-banner" role="alert" hidden>
+      <div class="blocker-header">
+        <div class="blocker-title-wrap">
+          <span class="blocker-icon" aria-hidden="true">!</span>
+          <strong class="blocker-title" id="blocker-title">执行已阻断暂停</strong>
+        </div>
+        <button type="button" class="btn btn-xs btn-blocker-close" id="btn-dismiss-blocker" title="手工收起当前提示">收起</button>
+      </div>
+      <dl class="blocker-details">
+        <div class="blocker-row">
+          <dt>发生了什么</dt>
+          <dd id="blocker-what">--</dd>
+        </div>
+        <div class="blocker-row">
+          <dt>是否已发消息</dt>
+          <dd id="blocker-sent-status">--</dd>
+        </div>
+        <div class="blocker-row">
+          <dt>下一步怎么做</dt>
+          <dd id="blocker-next-step">--</dd>
+        </div>
+      </dl>
+    </section>
+
+    <!-- 首次使用引导 & 风险确认卡片 -->
+    <section class="onboarding-card" id="onboarding-card" hidden>
+      <div class="onboarding-head">
+        <span class="onboarding-pill">首次使用必读</span>
+        <h2 class="onboarding-title">安全边界与默认招呼语确认</h2>
+      </div>
+      <p class="onboarding-desc">
+        本插件为<strong>零 AI、纯本地规则匹配</strong>工具：所有数据仅存于浏览器本地，不连接外部大模型、不上传账号与简历、不代写也不覆盖招呼语。自动打招呼严格受您监督并遵守每日限额与随机冷却。
+      </p>
+      <div class="onboarding-checks">
+        <label class="check-item">
+          <input type="checkbox" id="chk-risk-ack">
+          <span>① 我已知晓账号自动化操作可能存在平台规则风险，仅在本人查看监督下使用，遇到验证码/风控时严格手工处理。</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" id="chk-greeting-ack">
+          <span>② 我已在 BOSS 直聘官方【消息通知 → 设置招呼语】中配置并启用了默认招呼语（点击「立即沟通」时由 BOSS 自动发出）。</span>
+        </label>
+      </div>
+      <div class="onboarding-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-confirm-onboarding" disabled>完成确认并解锁总开关</button>
+      </div>
+    </section>
+
+    <!-- 4 个主 Tab 导航 -->
+    <nav class="sp-tabs" role="tablist" aria-label="主功能标签页">
+      <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="exec" id="tab-btn-exec">执行与筛选</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="profile" id="tab-btn-profile">求职条件</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="records" id="tab-btn-records">台账与回复率</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="logs" id="tab-btn-logs">运行日志</button>
+    </nav>
+
+    <!-- 主内容滚动区域 -->
+    <main class="sp-main">
+      <!-- Tab 1: 执行与筛选 -->
+      <section class="tab-panel is-active" id="tab-exec" role="tabpanel" aria-labelledby="tab-btn-exec">
+        <div class="card">
+          <div class="master-row">
+            <div class="master-info">
+              <strong class="master-title">自动打招呼总开关</strong>
+              <span class="master-sub" id="master-switch-hint">需完成首次风险确认与求职条件确认</span>
+            </div>
+            <label class="switch" aria-label="自动打招呼总开关">
+              <input type="checkbox" id="toggle-master-switch">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="exec-actions-grid">
+            <button type="button" class="btn btn-secondary" id="btn-scan-page">扫描当前页</button>
+            <button type="button" class="btn btn-primary" id="btn-start-exec">开始执行</button>
+            <button type="button" class="btn btn-outline" id="btn-pause-resume" disabled>暂停</button>
+            <button type="button" class="btn btn-outline" id="btn-stop-exec" disabled>停止</button>
+          </div>
+
+          <button type="button" class="btn btn-danger btn-block" id="btn-emergency-stop">
+            紧急停止（关闭总开关并立刻中止）
+          </button>
+
+          <!-- 开始执行前监督确认条（当 confirmBeforeStart 开启时弹出） -->
+          <div class="start-confirm-box" id="start-confirm-box" hidden>
+            <p class="start-confirm-text" id="start-confirm-text">
+              即将开始自动打招呼，请确认您正在前台监督当前 BOSS 页面。
+            </p>
+            <div class="start-confirm-actions">
+              <button type="button" class="btn btn-outline btn-xs" id="btn-cancel-start">取消</button>
+              <button type="button" class="btn btn-primary btn-xs" id="btn-confirm-start">确认开始执行</button>
+            </div>
+          </div>
+
+          <!-- 实时冷却倒计时条 -->
+          <div class="cooldown-box" id="cooldown-panel" hidden>
+            <div class="cooldown-top">
+              <span class="cooldown-label" id="cooldown-label">下次沟通随机冷却：0.0s / 0.0s</span>
+              <span class="cooldown-tag">随机安全间隔</span>
+            </div>
+            <div class="cooldown-track">
+              <div class="cooldown-fill" id="cooldown-bar"></div>
+            </div>
+          </div>
+
+          <div class="current-job-hint" id="current-job-hint" hidden></div>
+
+          <!-- 5 格计数概览 -->
+          <div class="counter-grid">
+            <div class="counter-item">
+              <span class="counter-num" id="cnt-scanned">0</span>
+              <span class="counter-label">已扫描</span>
+            </div>
+            <div class="counter-item counter-teal">
+              <span class="counter-num" id="cnt-eligible">0</span>
+              <span class="counter-label">可发送</span>
+            </div>
+            <div class="counter-item">
+              <span class="counter-num" id="cnt-skipped">0</span>
+              <span class="counter-label">已跳过</span>
+            </div>
+            <div class="counter-item counter-green">
+              <span class="counter-num" id="cnt-sent">0</span>
+              <span class="counter-label">已发送</span>
+            </div>
+            <div class="counter-item counter-warn">
+              <span class="counter-num" id="cnt-unknown">0</span>
+              <span class="counter-label">结果未知</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 可解释职位结果列表 -->
+        <div class="card card-list">
+          <div class="card-head">
+            <div class="card-head-left">
+              <h2 class="card-title">职位匹配结果</h2>
+              <span class="count-pill" id="job-list-count">0</span>
+            </div>
+            <select class="select-sm" id="filter-job-status" aria-label="按匹配状态筛选职位">
+              <option value="all">全部状态</option>
+              <option value="ready">可发送</option>
+              <option value="candidate">候选</option>
+              <option value="needs_confirm">待确认</option>
+              <option value="sent">已发送</option>
+              <option value="skipped">已跳过</option>
+              <option value="excluded">已排除</option>
+              <option value="deduplicated">已去重/已沟通</option>
+              <option value="unknown_result">结果未知</option>
+              <option value="failed">发送失败</option>
+              <option value="parse_failed">解析失败</option>
+            </select>
+          </div>
+          <div class="job-list" id="job-results-list">
+            <div class="empty-state">打开 BOSS 直聘职位列表页后，点击「扫描当前页」查看可解释匹配结果。</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 2: 求职条件 -->
+      <section class="tab-panel" id="tab-profile" role="tabpanel" aria-labelledby="tab-btn-profile">
+        <div class="profile-status-bar" id="profile-status-bar">
+          <span class="badge badge-warn" id="profile-confirm-badge">待确认</span>
+          <span class="profile-version-text" id="profile-version-text">版本 v0 · 尚未确认生效</span>
+        </div>
+
+        <form class="card form-stack" id="form-profile" novalidate>
+          <div class="field">
+            <label class="field-label" for="pf-positions">目标岗位关键词 <span class="req-star">*</span></label>
+            <input type="text" class="input" id="pf-positions" placeholder="多个用逗号分隔，例如：AI算法工程师, 大模型工程师">
+            <p class="field-hint">必填至少 1 个关键词，自动结合内置与自定义岗位别名词典匹配。</p>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="pf-cities">期望城市</label>
+            <input type="text" class="input" id="pf-cities" placeholder="例如：成都, 上海, 北京（留空表示不限）">
+          </div>
+
+          <label class="check-inline">
+            <input type="checkbox" id="pf-allow-remote">
+            <span>接受远程 / 居家办公岗位</span>
+          </label>
+
+          <div class="field-row-2">
+            <div class="field">
+              <label class="field-label" for="pf-min-salary">期望月薪最低 (K)</label>
+              <input type="number" class="input" id="pf-min-salary" min="0" max="500" step="1" placeholder="如 20">
+            </div>
+            <div class="field">
+              <label class="field-label" for="pf-max-salary">期望月薪最高 (K)</label>
+              <input type="number" class="input" id="pf-max-salary" min="0" max="500" step="1" placeholder="如 40">
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="pf-skills">核心技能关键词</label>
+            <textarea class="textarea" id="pf-skills" rows="3" placeholder="例如：Python, PyTorch, LLM, RAG, Transformer, vLLM"></textarea>
+            <p class="field-hint">支持词边界精确匹配，避免 Java 误中 JavaScript、C 误中 C++。</p>
+          </div>
+
+          <div class="field-row-2">
+            <div class="field">
+              <label class="field-label" for="pf-experience">工作年限 (年)</label>
+              <input type="number" class="input" id="pf-experience" min="0" max="50" step="1" placeholder="0 表示不限/应届">
+            </div>
+            <div class="field">
+              <label class="field-label" for="pf-education">本人学历</label>
+              <select class="select" id="pf-education">
+                <option value="unlimited">不限</option>
+                <option value="high_school">高中</option>
+                <option value="technical">中专/中技</option>
+                <option value="associate">大专</option>
+                <option value="bachelor">本科</option>
+                <option value="master">硕士</option>
+                <option value="doctor">博士</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="pf-note">个人备注（仅本地备忘）</label>
+            <textarea class="textarea" id="pf-note" rows="2" placeholder="记录求职偏好备忘，绝不发送给平台或他人"></textarea>
+          </div>
+
+          <div class="dirty-hint" id="profile-dirty-hint" hidden>
+            当前表单有未保存修改，请点击「保存并确认生效」后方可自动执行。
+          </div>
+
+          <div class="inline-feedback" id="profile-feedback" hidden></div>
+
+          <button type="submit" class="btn btn-primary btn-block" id="btn-save-profile">保存并确认生效</button>
+        </form>
+      </section>
+
+      <!-- Tab 3: 台账与回复率 -->
+      <section class="tab-panel" id="tab-records" role="tabpanel" aria-labelledby="tab-btn-records">
+        <div class="stats-grid-4">
+          <div class="stat-card">
+            <span class="stat-label">今日已沟通</span>
+            <strong class="stat-val" id="stat-today-greeted">0</strong>
+            <span class="stat-sub" id="stat-today-remaining">剩余额度 300</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">累计已沟通</span>
+            <strong class="stat-val" id="stat-all-greeted">0</strong>
+            <span class="stat-sub" id="stat-all-anomalies">未知 0 · 失败 0</span>
+          </div>
+          <div class="stat-card stat-card-teal">
+            <span class="stat-label">累计回复率</span>
+            <strong class="stat-val" id="stat-response-rate">0.0%</strong>
+            <span class="stat-sub" id="stat-reply-sub">回复 0 · 今日 +0</span>
+          </div>
+          <div class="stat-card stat-card-green">
+            <span class="stat-label">累计面试率</span>
+            <strong class="stat-val" id="stat-interview-rate">0.0%</strong>
+            <span class="stat-sub" id="stat-interview-sub">面试 0 · 不合适 0</span>
+          </div>
+        </div>
+
+        <!-- 近 7 天高清 Canvas 柱状趋势图 -->
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">近 7 天沟通与回复趋势</h2>
+            <div class="chart-legend">
+              <span class="legend-item"><i class="legend-dot dot-greeted"></i>沟通</span>
+              <span class="legend-item"><i class="legend-dot dot-replied"></i>回复</span>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="trend-canvas" aria-label="近7天沟通与回复趋势图"></canvas>
+            <div class="chart-empty" id="trend-empty" hidden>暂无近 7 天沟通记录</div>
+          </div>
+        </div>
+
+        <!-- 已沟通台账列表 -->
+        <div class="card card-list">
+          <div class="card-head">
+            <div class="card-head-left">
+              <h2 class="card-title">已沟通去重台账</h2>
+              <span class="count-pill" id="records-count">0</span>
+            </div>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-refresh-records">刷新</button>
+          </div>
+          <div class="toolbar-row">
+            <input type="search" class="input input-sm" id="search-records" placeholder="搜索公司或职位...">
+            <select class="select-sm" id="filter-record-status" aria-label="按台账状态筛选">
+              <option value="all">全部状态</option>
+              <option value="sent">已发送</option>
+              <option value="replied">已回复</option>
+              <option value="interview">约面试</option>
+              <option value="rejected">不合适</option>
+              <option value="unknown_result">结果未知</option>
+              <option value="failed">发送失败</option>
+              <option value="external_processed">外部已处理</option>
+              <option value="sending">发送中</option>
+            </select>
+          </div>
+          <div class="records-list" id="records-list">
+            <div class="empty-state">暂无已沟通记录。</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 4: 运行日志 -->
+      <section class="tab-panel" id="tab-logs" role="tabpanel" aria-labelledby="tab-btn-logs">
+        <div class="card">
+          <div class="toolbar-row">
+            <select class="select-sm" id="filter-log-level" aria-label="按日志级别筛选">
+              <option value="all">全部级别</option>
+              <option value="info">INFO</option>
+              <option value="warn">WARN</option>
+              <option value="error">ERROR</option>
+            </select>
+            <div class="toolbar-actions">
+              <button type="button" class="btn btn-secondary btn-xs" id="btn-export-logs">导出 JSON</button>
+              <button type="button" class="btn btn-outline-danger btn-xs" id="btn-clear-logs">清空运行日志</button>
+            </div>
+          </div>
+          <p class="log-safety-note">说明：清空运行日志仅删除此处排障记录，绝不影响已沟通去重台账与回复率数据。</p>
+        </div>
+
+        <div class="card card-list">
+          <div class="card-head">
+            <div class="card-head-left">
+              <h2 class="card-title">最近执行日志</h2>
+              <span class="count-pill" id="logs-count">0</span>
+            </div>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-refresh-logs">刷新</button>
+          </div>
+          <div class="logs-list" id="logs-list">
+            <div class="empty-state">暂无运行日志。</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 轻提示容器 -->
+    <div class="toast-container" id="toast-container" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="panel.js"></script>
+</body>
+</html>

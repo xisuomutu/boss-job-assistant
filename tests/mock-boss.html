@@ -1,0 +1,1616 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-bja-mock="true" data-bja-page-type="job_search">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BOSS直聘双栏全真本地模拟测试页 - BOSS智能筛选助手 v1.1</title>
+  <link rel="stylesheet" href="../src/content/content.css">
+  <style>
+    :root {
+      --boss-teal: #00bebd;
+      --boss-teal-dark: #00a6a7;
+      --accent: #0e7490;
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --danger: #dc2626;
+      --warn: #d97706;
+      --ok: #15803d;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* 顶部模拟 BOSS 导航栏 */
+    .boss-header {
+      background: #202329;
+      color: #ffffff;
+      height: 50px;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #111827;
+    }
+    .boss-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 700;
+      font-size: 16px;
+      color: var(--boss-teal);
+    }
+    .boss-nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+    .boss-nav-links .active {
+      color: var(--boss-teal);
+      font-weight: 600;
+    }
+    .nav-figure {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #e2e8f0;
+    }
+    .nav-avatar {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--boss-teal);
+      color: #0f172a;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+    }
+
+    /* 顶部 QA 异常注入控制台 */
+    .qa-toolbar {
+      background: #fffbeb;
+      border-bottom: 1px solid #fde68a;
+      padding: 10px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .qa-toolbar-title {
+      font-weight: 700;
+      font-size: 12px;
+      color: #92400e;
+      margin-right: 4px;
+    }
+    .qa-btn {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #1e293b;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .qa-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .qa-btn.active {
+      background: #fef2f2;
+      border-color: var(--danger);
+      color: var(--danger);
+      font-weight: 600;
+    }
+    .qa-btn.mode-active {
+      background: #ecfeff;
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .qa-btn.reset {
+      background: #f1f5f9;
+      margin-left: auto;
+    }
+
+    /* file:// CORS 说明条 */
+    .cors-notice {
+      background: #eff6ff;
+      border-bottom: 1px solid #bfdbfe;
+      color: #1e40af;
+      padding: 8px 18px;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .cors-notice code {
+      background: #dbeafe;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-family: Consolas, Monaco, monospace;
+      font-size: 11px;
+    }
+    .cors-notice.error {
+      background: #fff7ed;
+      border-color: #fed7aa;
+      color: #9a3412;
+    }
+
+    /* 主三栏布局（左列表 + 中详情 + 右微型执行控制台） */
+    .main-shell {
+      display: grid;
+      grid-template-columns: 360px 1fr 370px;
+      gap: 14px;
+      padding: 14px 18px;
+      height: calc(100vh - 140px);
+      min-height: 600px;
+    }
+
+    /* 左侧无限滚动职位列表 */
+    .left-column {
+      display: flex;
+      flex-direction: column;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .column-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 600;
+      font-size: 13px;
+      background: #f8fafc;
+    }
+    .rec-job-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .job-card-box {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px 28px;
+      background: #ffffff;
+      cursor: pointer;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .job-card-box:hover {
+      border-color: var(--boss-teal);
+      box-shadow: 0 2px 10px rgba(0, 190, 189, 0.12);
+    }
+    .job-card-box.is-selected {
+      border-color: var(--boss-teal);
+      background: #f0fdfa;
+    }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .job-card-box a.job-name {
+      color: #0f172a;
+      font-weight: 600;
+      font-size: 15px;
+      text-decoration: none;
+      line-height: 1.3;
+    }
+    .job-card-box .job-salary {
+      color: #fe574a;
+      font-weight: 700;
+      font-size: 15px;
+      white-space: nowrap;
+    }
+    .job-card-box .tag-list {
+      list-style: none;
+      margin: 0 0 8px;
+      padding: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .job-card-box .tag-list li {
+      background: #f1f5f9;
+      color: #475569;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+    .card-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: #64748b;
+      padding-top: 6px;
+      border-top: 1px dashed #e2e8f0;
+    }
+    .company-name {
+      color: #334155;
+      font-weight: 500;
+    }
+    .card-comm-tag {
+      font-size: 11px;
+      color: #0e7490;
+      background: #ecfeff;
+      border: 1px solid #a5f3fc;
+      border-radius: 4px;
+      padding: 1px 6px;
+      margin-left: 6px;
+    }
+    .list-footer-hint {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      padding: 10px 6px 14px;
+    }
+
+    /* 中间右侧职位详情面板 */
+    .job-detail-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 24px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .detail-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .detail-title-row {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .job-detail-box h1.job-name {
+      margin: 0;
+      font-size: 21px;
+      color: #0f172a;
+    }
+    .job-detail-box .job-salary {
+      color: #fe574a;
+      font-size: 21px;
+      font-weight: 700;
+    }
+    .detail-meta {
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 13px;
+      color: #475569;
+    }
+    .job-detail-op {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .btn-collect {
+      border: 1px solid var(--boss-teal);
+      background: #ffffff;
+      color: var(--boss-teal-dark);
+      border-radius: 8px;
+      padding: 9px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .op-btn-chat {
+      border: none;
+      background: var(--boss-teal);
+      color: #ffffff;
+      border-radius: 8px;
+      padding: 10px 22px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .op-btn-chat:hover { background: var(--boss-teal-dark); }
+    .op-btn-chat.is-continued {
+      background: #0e7490;
+    }
+    .btn-danger-mock {
+      border: 1px solid #dc2626;
+      background: #fef2f2;
+      color: #dc2626;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .detail-company-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: #f8fafc;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+    }
+    .job-label-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .job-label-list li {
+      background: #f1f5f9;
+      color: #334155;
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+    .detail-section-title {
+      font-weight: 700;
+      font-size: 15px;
+      margin: 0 0 8px;
+    }
+    .job-detail-box .desc {
+      white-space: pre-wrap;
+      color: #334155;
+      font-size: 14px;
+      line-height: 1.75;
+      background: #fcfdfd;
+      border: 1px solid #f1f5f9;
+      border-radius: 8px;
+      padding: 14px;
+      min-height: 120px;
+    }
+    .mismatch-banner {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+
+    /* 模拟聊天页视图 */
+    .chat-view {
+      grid-column: 1 / 3;
+      display: none;
+      grid-template-columns: 300px 1fr;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .chat-view.visible { display: grid; }
+    .user-list {
+      border-right: 1px solid var(--border);
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .geek-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .geek-item.hr-replied { border-color: #a5f3fc; background: #ecfeff; }
+    .notice-badge {
+      background: #ef4444;
+      color: #ffffff;
+      border-radius: 999px;
+      padding: 1px 7px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .chat-pane {
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+      gap: 12px;
+    }
+    .chat-header {
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 600;
+    }
+    .chat-messages {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .message-item {
+      max-width: 75%;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .message-item.item-myself {
+      align-self: flex-end;
+      background: #ccfbf1;
+      color: #134e4a;
+    }
+    .message-item.item-friend {
+      align-self: flex-start;
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+
+    /* 右侧微型可视化执行控制台 */
+    .mini-console {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .console-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .status-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      background: #f0fdfa;
+      border: 1px solid #99f6e4;
+      border-radius: 8px;
+      font-size: 12px;
+    }
+    .status-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      background: var(--accent);
+      color: #ffffff;
+    }
+    .status-pill.blocked { background: var(--danger); }
+    .status-pill.completed { background: var(--ok); }
+    .status-pill.paused { background: var(--warn); }
+    .console-actions {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+    .console-actions button {
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      border-radius: 6px;
+      padding: 7px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .console-actions button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .console-actions button.danger {
+      background: #fef2f2;
+      border-color: #fecaca;
+      color: var(--danger);
+    }
+    .console-actions button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .cooldown-box {
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .progress-track {
+      margin-top: 6px;
+      height: 6px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--boss-teal);
+      transition: width 0.1s linear;
+    }
+    .blocker-box {
+      display: none;
+      padding: 9px 10px;
+      border-radius: 8px;
+      background: #fef2f2;
+      border: 1px solid #fca5a5;
+      color: #991b1b;
+      font-size: 12px;
+    }
+    .blocker-box.visible { display: block; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .kpi-item {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 4px;
+      text-align: center;
+    }
+    .kpi-item .num { font-weight: 700; font-size: 15px; color: var(--accent); }
+    .kpi-item .lbl { font-size: 11px; color: var(--muted); }
+    .eval-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .eval-row {
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 9px;
+      font-size: 12px;
+      background: #ffffff;
+    }
+    .eval-row-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+    }
+    .eval-row-sub {
+      color: var(--muted);
+      font-size: 11px;
+      margin-top: 3px;
+    }
+    .console-log {
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: Consolas, Monaco, monospace;
+      font-size: 11px;
+      padding: 8px;
+      border-radius: 6px;
+      max-height: 135px;
+      overflow-y: auto;
+      line-height: 1.5;
+    }
+
+    /* 实测确认弹窗（已向BOSS发送消息）与风控弹窗 */
+    .dialog-layer {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+    }
+    .dialog-layer.visible { display: flex; }
+    .greet-boss-dialog,
+    .boss-dialog,
+    .verify-slider-wrap {
+      background: #ffffff;
+      border-radius: 12px;
+      width: 400px;
+      max-width: 92vw;
+      padding: 22px 24px;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+    }
+    .modal-title {
+      font-size: 17px;
+      font-weight: 700;
+      margin: 0 0 8px;
+      color: #0f172a;
+    }
+    .modal-desc {
+      font-size: 13px;
+      color: #475569;
+      margin: 0 0 18px;
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+    .cancel-btn {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      border-radius: 8px;
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-sure {
+      border: none;
+      background: var(--boss-teal);
+      color: #ffffff;
+      border-radius: 8px;
+      padding: 8px 18px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .slider-track-mock {
+      height: 36px;
+      border-radius: 8px;
+      background: #f1f5f9;
+      border: 1px dashed #94a3b8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #475569;
+      font-size: 12px;
+      margin-bottom: 14px;
+    }
+  </style>
+</head>
+<body data-logged-in="true">
+  <!-- 顶部模拟 BOSS 导航 -->
+  <header class="boss-header">
+    <div class="boss-brand">
+      <span>BOSS直聘</span>
+      <span style="font-size:12px;color:#94a3b8;font-weight:400;">离线双栏模拟测试环境 (v1.1)</span>
+    </div>
+    <nav class="boss-nav-links">
+      <span id="navJobsTab" class="active">职位搜索（双栏）</span>
+      <span id="navChatTab">沟通聊天（只读回复率）</span>
+    </nav>
+    <div class="nav-figure">
+      <span class="nav-avatar">求</span>
+      <span>已登录 · 测试求职者</span>
+    </div>
+  </header>
+
+  <!-- QA 异常场景一键注入控制台 -->
+  <section class="qa-toolbar" aria-label="异常与状态模拟控制台">
+    <span class="qa-toolbar-title">🧪 异常注入控制台：</span>
+    <button type="button" class="qa-btn" id="btnInjectCaptcha">插入滑块验证码</button>
+    <button type="button" class="qa-btn" id="btnInjectLimit">插入今日沟通已达上限</button>
+    <button type="button" class="qa-btn" id="btnToggleMismatch">模拟右侧串岗错位：关</button>
+    <button type="button" class="qa-btn" id="btnToggleForbidden">模拟危险「投递简历」按钮：关</button>
+    <button type="button" class="qa-btn" id="btnToggleNoModal">模拟点击无弹窗超时(结果未知)：关</button>
+    <button type="button" class="qa-btn" id="btnSwitchChatMode">切换为模拟聊天页 HR 回复</button>
+    <button type="button" class="qa-btn reset" id="btnResetMock">重置全部模拟状态</button>
+  </section>
+
+  <!-- file:// ESM CORS 明确说明 -->
+  <div class="cors-notice" id="corsNotice">
+    <div>
+      <strong>运行模式提示：</strong>
+      本页内置调用项目真实 ESM 模块（<code>executor.js</code> / <code>page-adapter.js</code> / <code>matcher.js</code> / <code>service-worker.js</code>）。
+      若直接以 <code>file://</code> 协议打开，Chrome 安全策略会拦截跨文件 ESM 导入（CORS）；如需在右侧直接运行真实引擎演练，请用本地静态预览打开（例如在项目根目录运行
+      <code>python -m http.server 8765</code> 后访问 <code>http://localhost:8765/tests/mock-boss.html</code>），或直接运行 <code>node --test tests/engine.test.mjs</code>。
+    </div>
+    <span id="esmStatusBadge" style="white-space:nowrap;font-weight:700;">检测模块加载中...</span>
+  </div>
+
+  <!-- 主三栏布局 -->
+  <main class="main-shell">
+    <!-- 左栏：BOSS 无限滚动职位列表 -->
+    <section class="left-column" id="jobListColumn">
+      <div class="column-header">
+        <span>推荐/搜索职位列表</span>
+        <span id="listCountLabel" style="color:#64748b;font-weight:400;">已加载 0 个</span>
+      </div>
+      <div class="rec-job-list" id="jobListContainer"></div>
+      <div class="list-footer-hint" id="listFooterHint">向下滚动可继续加载后续批次岗位...</div>
+    </section>
+
+    <!-- 中栏：BOSS 右侧职位详情面板 -->
+    <section class="job-detail-box" id="jobDetailPanel" data-jobid="">
+      <div style="color:#64748b;padding:40px 0;text-align:center;">请点击左侧职位卡片查看详情</div>
+    </section>
+
+    <!-- 模拟聊天页视图（与左+中双栏互斥切换） -->
+    <section class="chat-view" id="chatViewPanel" aria-label="模拟 BOSS 聊天页">
+      <div class="user-list" id="chatUserList"></div>
+      <div class="chat-pane">
+        <div class="chat-header" id="chatActiveHeader">
+          <span class="company-name">星辰智算科技</span>
+          <span class="position-name" style="color:#0e7490;">AI算法工程师（大模型方向）</span>
+        </div>
+        <div class="chat-messages">
+          <div class="message-item item-myself">您好，看到贵司招聘 AI 算法工程师，我具备 3 年大模型与 RAG 研发经验，期待进一步沟通！</div>
+          <div class="message-item item-friend" data-sender="hr">你好！看过你的背景挺匹配，方便发一份最新简历进一步了解吗？</div>
+        </div>
+        <div style="font-size:12px;color:#64748b;border-top:1px dashed #e2e8f0;padding-top:8px;">
+          注：本助手在聊天页严格遵循<strong>只读扫描</strong>，仅判断是否存在 HR 回复以更新回复率，绝不保存聊天正文、绝不自动发送聊天回复。
+        </div>
+      </div>
+    </section>
+
+    <!-- 右栏：内置可视化微型执行控制台（直连真实 ESM 引擎） -->
+    <aside class="mini-console" aria-label="内置微型执行控制台">
+      <div class="column-header">
+        <span>🤖 微型执行控制台（真实引擎）</span>
+        <span id="consoleReplyRate" style="color:#0e7490;font-size:12px;">回复率 0.0%</span>
+      </div>
+      <div class="console-body">
+        <div class="status-strip">
+          <span>状态：<strong id="execStatusText">待命</strong></span>
+          <span class="status-pill" id="execStatusPill">idle</span>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-item"><div class="num" id="kpiScanned">0</div><div class="lbl">已扫描</div></div>
+          <div class="kpi-item"><div class="num" id="kpiReady">0</div><div class="lbl">可发送</div></div>
+          <div class="kpi-item"><div class="num" id="kpiSent">0</div><div class="lbl">已发送</div></div>
+          <div class="kpi-item"><div class="num" id="kpiEmptyScroll">0/5</div><div class="lbl">空滚动</div></div>
+        </div>
+
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#475569;">
+          <input type="checkbox" id="chkFastDemo" checked>
+          演示加速冷却（逻辑仍按 40.0~80.0s 1位小数生成，时间缩放为 1.5~3s 方便现场演练）
+        </label>
+
+        <div class="console-actions">
+          <button type="button" id="btnScanNow">扫描当前页</button>
+          <button type="button" id="btnStartExec" class="primary">开始持续执行</button>
+          <button type="button" id="btnPauseExec">暂停</button>
+          <button type="button" id="btnResumeExec">恢复</button>
+          <button type="button" id="btnStopExec" class="danger">停止执行</button>
+          <button type="button" id="btnSyncChat">同步聊天页回复</button>
+        </div>
+
+        <div class="cooldown-box">
+          <div style="display:flex;justify-content:space-between;">
+            <span>随机冷却倒计时</span>
+            <strong id="cooldownText">未开始</strong>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="cooldownBar"></div></div>
+        </div>
+
+        <div class="blocker-box" id="blockerBanner"></div>
+
+        <div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px;">可解释评分列表（目标：AI算法/大模型 · 成都/杭州/远程 · 20-40K）</div>
+          <div class="eval-list" id="evalList">
+            <div style="font-size:12px;color:#64748b;">点击「扫描当前页」或「开始持续执行」查看 6 维评分明细。</div>
+          </div>
+        </div>
+
+        <div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:4px;">实时动作日志</div>
+          <div class="console-log" id="consoleLog"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 实测确认弹窗：已向BOSS发送消息 -->
+  <div class="dialog-layer" id="greetModalLayer" aria-hidden="true">
+    <div class="greet-boss-dialog" role="dialog" aria-label="已向BOSS发送消息">
+      <h3 class="modal-title">已向BOSS发送消息</h3>
+      <p class="modal-desc" id="greetModalDesc">已使用您在 BOSS 官方设置的默认招呼语向招聘者打招呼。您可以留在当前职位页继续筛选，或前往沟通页查看对话。</p>
+      <div class="modal-actions">
+        <button type="button" class="cancel-btn" id="btnModalStay">留在此页</button>
+        <button type="button" class="btn-sure" id="btnModalContinue">继续沟通</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 异常弹窗层（验证码 / 今日上限） -->
+  <div class="dialog-layer" id="riskModalLayer" aria-hidden="true"></div>
+
+  <!-- 页面交互脚本（纯原生、零内联事件、file:// 下也可独立完成全部界面交互） -->
+  <script>
+    (function initMockBossPage() {
+      function escapeHtmlLocal(v) {
+        return String(v ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;')
+          .replace(/`/g, '&#96;');
+      }
+
+      const JOB_BATCHES = [
+        [
+          {
+            jobId: 'MOCK_AI_01',
+            title: 'AI算法工程师（大模型方向）',
+            company: '星辰智算科技',
+            salaryRaw: '25-40K·15薪',
+            cityRaw: '成都·武侯区·桂溪',
+            experienceRaw: '3-5年',
+            educationRaw: '硕士',
+            tags: ['Python', 'PyTorch', 'LLM', 'RAG'],
+            description: '负责企业级大语言模型 SFT/LoRA 微调与 RAG 知识库问答系统研发，熟练使用 Python、PyTorch、Transformers 与 vLLM 推理加速。',
+            alreadyCommunicated: false
+          },
+          {
+            jobId: 'MOCK_LOWSAL_02',
+            title: 'AI算法工程师',
+            company: '微光软件',
+            salaryRaw: '10-14K',
+            cityRaw: '成都·高新区',
+            experienceRaw: '3-5年',
+            educationRaw: '本科',
+            tags: ['Python', '机器学习'],
+            description: '负责传统推荐与分类模型维护及数据处理脚本编写，薪资范围 10-14K。',
+            alreadyCommunicated: false
+          },
+          {
+            jobId: 'MOCK_EXCL_03',
+            title: 'AI算法工程师（驻场外包/实习）',
+            company: '慧捷人力外包',
+            salaryRaw: '24-35K',
+            cityRaw: '成都·天府新区',
+            experienceRaw: '1-3年',
+            educationRaw: '本科',
+            tags: ['Python', 'PyTorch', '外包', '实习'],
+            description: '项目外包驻场岗位，协助客户团队开展大模型应用与 RAG 原型验证，同时招收日常实习生。',
+            alreadyCommunicated: false
+          },
+          {
+            jobId: 'MOCK_NODESC_04',
+            title: '大模型应用开发工程师',
+            company: '极光智联',
+            salaryRaw: '28-42K',
+            cityRaw: '成都·武侯区',
+            experienceRaw: '3-5年',
+            educationRaw: '硕士',
+            tags: ['Python', 'PyTorch', 'LLM', 'RAG'],
+            description: '',
+            alreadyCommunicated: false
+          },
+          {
+            jobId: 'MOCK_DONE_05',
+            title: 'AI研发工程师',
+            company: '天穹数据',
+            salaryRaw: '26-38K',
+            cityRaw: '成都·锦江区',
+            experienceRaw: '3-5年',
+            educationRaw: '硕士',
+            tags: ['Python', 'PyTorch', 'LLM'],
+            description: '负责公司智能体平台与多模态模型评测，已沟通过的示例岗位。',
+            alreadyCommunicated: true
+          },
+          {
+            jobId: 'MOCK_CITY_06',
+            title: '大模型算法专家',
+            company: '北极星互联',
+            salaryRaw: '35-55K',
+            cityRaw: '哈尔滨·南岗区',
+            experienceRaw: '3-5年',
+            educationRaw: '硕士',
+            tags: ['Python', 'PyTorch', 'LLM', 'RAG'],
+            description: '负责自研大语言模型预训练与指令微调，工作地点为哈尔滨线下坐班。',
+            alreadyCommunicated: false
+          }
+        ],
+        [
+          {
+            jobId: 'MOCK_AI_07',
+            title: '大模型算法工程师',
+            company: '云帆人工智能',
+            salaryRaw: '30-48K·14薪',
+            cityRaw: '杭州·余杭区',
+            experienceRaw: '3-5年',
+            educationRaw: '硕士',
+            tags: ['Python', 'PyTorch', 'LLM', 'RAG', 'Agent'],
+            description: '主导行业大模型 RAG 检索增强与 Multi-Agent 智能体编排落地，熟练掌握 PyTorch、Python 与分布式推理优化。',
+            alreadyCommunicated: false
+          },
+          {
+            jobId: 'MOCK_CAND_08',
+            title: 'AI算法工程师',
+            company: '海川数字',
+            salaryRaw: '15-18K',
+            cityRaw: '深圳·南山区',
+            experienceRaw: '3-5年',
+            educationRaw: '硕士',
+            tags: ['Python', 'PyTorch'],
+            description: '负责视觉与结构化数据建模及算法工程化交付，参与模型监控与迭代优化。',
+            alreadyCommunicated: false
+          },
+          {
+            jobId: 'MOCK_REMOTE_09',
+            title: 'RAG与Agent算法工程师',
+            company: '远景实验室',
+            salaryRaw: '28-45K',
+            cityRaw: '远程',
+            experienceRaw: '3-5年',
+            educationRaw: '本科',
+            tags: ['Python', 'PyTorch', 'LLM', 'RAG', '远程'],
+            description: '全远程办公，负责大模型知识库问答与多智能体工作流引擎研发，要求扎实 Python 与 PyTorch 工程能力。',
+            alreadyCommunicated: false
+          }
+        ],
+        [
+          {
+            jobId: 'MOCK_AI_10',
+            title: 'AI算法工程师（多模态LLM）',
+            company: '蜀云智算',
+            salaryRaw: '26-40K',
+            cityRaw: '成都·高新区',
+            experienceRaw: '3-5年',
+            educationRaw: '硕士',
+            tags: ['Python', 'PyTorch', 'LLM', '多模态', 'RAG'],
+            description: '负责图文多模态大模型训练、RAG 语义检索与推理加速，要求精通 Python 与 PyTorch。',
+            alreadyCommunicated: false
+          },
+          {
+            jobId: 'MOCK_IRREL_11',
+            title: '行政前台专员',
+            company: '宏图物业',
+            salaryRaw: '4-6K',
+            cityRaw: '成都·青羊区',
+            experienceRaw: '经验不限',
+            educationRaw: '大专',
+            tags: ['行政', '办公软件'],
+            description: '负责公司前台接待、快递收发、会议室预约及日常办公用品采买与盘点工作。',
+            alreadyCommunicated: false
+          }
+        ]
+      ];
+
+      const state = {
+        loadedBatchIndex: 0,
+        jobs: [],
+        selectedJobId: null,
+        simulateMismatch: false,
+        simulateForbiddenBtn: false,
+        simulateNoModalTimeout: false,
+        chatMode: false,
+        communicatedIds: new Set(['MOCK_DONE_05']),
+        chatConversations: [
+          { company: '星辰智算科技', title: 'AI算法工程师（大模型方向）', hasHrReply: true, unread: 1 },
+          { company: '云帆人工智能', title: '大模型算法工程师', hasHrReply: false, unread: 0 },
+          { company: '远景实验室', title: 'RAG与Agent算法工程师', hasHrReply: true, unread: 2 }
+        ]
+      };
+
+      const elList = document.getElementById('jobListContainer');
+      const elDetail = document.getElementById('jobDetailPanel');
+      const elListCount = document.getElementById('listCountLabel');
+      const elListHint = document.getElementById('listFooterHint');
+      const elGreetLayer = document.getElementById('greetModalLayer');
+      const elRiskLayer = document.getElementById('riskModalLayer');
+      const elChatView = document.getElementById('chatViewPanel');
+      const elJobListCol = document.getElementById('jobListColumn');
+      const elChatList = document.getElementById('chatUserList');
+      const elLog = document.getElementById('consoleLog');
+
+      function appendUiLog(msg) {
+        const line = document.createElement('div');
+        const ts = new Date().toTimeString().slice(0, 8);
+        line.textContent = `[${ts}] ${msg}`;
+        elLog.appendChild(line);
+        elLog.scrollTop = elLog.scrollHeight;
+      }
+
+      function cloneBatch(idx) {
+        return JOB_BATCHES[idx].map((j) => ({ ...j, tags: [...j.tags] }));
+      }
+
+      function createCardElement(job) {
+        const isComm = state.communicatedIds.has(job.jobId);
+        const card = document.createElement('div');
+        card.className = 'job-card-box' + (state.selectedJobId === job.jobId ? ' is-selected' : '');
+        card.setAttribute('data-jobid', job.jobId);
+        if (isComm) card.setAttribute('data-communicated', 'true');
+
+        const tagsHtml = [job.experienceRaw, job.educationRaw, ...job.tags]
+          .filter(Boolean)
+          .map((t) => `<li>${escapeHtmlLocal(t)}</li>`)
+          .join('');
+
+        card.innerHTML =
+          `<div class="card-top">` +
+            `<a class="job-name" href="/job_detail/${escapeHtmlLocal(job.jobId)}.html">${escapeHtmlLocal(job.title)}</a>` +
+            `<span class="job-salary">${escapeHtmlLocal(job.salaryRaw)}</span>` +
+          `</div>` +
+          `<ul class="tag-list">${tagsHtml}</ul>` +
+          `<div class="card-footer">` +
+            `<span><span class="company-name">${escapeHtmlLocal(job.company)}</span>` +
+              (isComm ? `<span class="card-comm-tag btn-continue-chat">继续沟通</span>` : '') +
+            `</span>` +
+            `<span class="company-location">${escapeHtmlLocal(job.cityRaw)}</span>` +
+          `</div>`;
+
+        card.addEventListener('click', (e) => {
+          if (e.target && e.target.tagName === 'A') e.preventDefault();
+          selectJob(job.jobId);
+        });
+        return card;
+      }
+
+      function renderList() {
+        elList.innerHTML = '';
+        for (const job of state.jobs) {
+          elList.appendChild(createCardElement(job));
+        }
+        elListCount.textContent = `已加载 ${state.jobs.length} 个（第 ${state.loadedBatchIndex + 1}/${JOB_BATCHES.length} 批）`;
+        elListHint.textContent =
+          state.loadedBatchIndex + 1 < JOB_BATCHES.length
+            ? '向下滚动列表可自动懒加载下一批岗位...'
+            : '已加载全部模拟岗位（后续空滚动将触发 5 次空滚自动结束）';
+      }
+
+      function renderDetail(job) {
+        if (!job) {
+          elDetail.setAttribute('data-jobid', '');
+          elDetail.innerHTML = '<div style="color:#64748b;padding:40px 0;text-align:center;">请点击左侧职位卡片查看详情</div>';
+          return;
+        }
+
+        // 若开启「串岗错位模拟」，故意渲染另一个错误岗位信息
+        const displayJob = state.simulateMismatch
+          ? {
+              jobId: 'WRONG_MISMATCH_999',
+              title: '【串岗模拟】销售渠道大客户经理',
+              company: '错误同步公司',
+              salaryRaw: '8-12K',
+              cityRaw: '西安·雁塔区',
+              experienceRaw: '5年以上',
+              educationRaw: '大专',
+              tags: ['电销', '地推'],
+              description: '当前处于右侧串岗错位模拟态：右侧面板岗位与左侧卡片不一致，执行引擎的防串岗强校验应立即拦截并暂停。'
+            }
+          : job;
+
+        const isComm = state.communicatedIds.has(displayJob.jobId);
+        elDetail.setAttribute('data-jobid', displayJob.jobId);
+
+        const tagsHtml = (displayJob.tags || []).map((t) => `<li>${escapeHtmlLocal(t)}</li>`).join('');
+        const forbiddenBtnHtml = state.simulateForbiddenBtn
+          ? `<button type="button" class="btn-danger-mock" id="btnForbiddenMock">投递简历</button>`
+          : '';
+        const mismatchBannerHtml = state.simulateMismatch
+          ? `<div class="mismatch-banner">⚠️ 当前已启用「右侧串岗延迟错位」模拟，右侧显示为不匹配的错误岗位！</div>`
+          : '';
+
+        elDetail.innerHTML =
+          mismatchBannerHtml +
+          `<div class="detail-header">` +
+            `<div>` +
+              `<div class="detail-title-row">` +
+                `<h1 class="job-name">${escapeHtmlLocal(displayJob.title)}</h1>` +
+                `<span class="job-salary">${escapeHtmlLocal(displayJob.salaryRaw)}</span>` +
+              `</div>` +
+              `<div class="detail-meta">` +
+                `<span class="job-address-desc">${escapeHtmlLocal(displayJob.cityRaw)}</span>` +
+                `<span class="text-experience">${escapeHtmlLocal(displayJob.experienceRaw)}</span>` +
+                `<span class="text-degree">${escapeHtmlLocal(displayJob.educationRaw)}</span>` +
+              `</div>` +
+            `</div>` +
+            `<div class="job-detail-op">` +
+              `<button type="button" class="btn-collect" id="btnCollectMock">收藏</button>` +
+              forbiddenBtnHtml +
+              `<a href="javascript:void(0)" class="op-btn-chat${isComm ? ' is-continued' : ''}" id="btnGreetMock">${isComm ? '继续沟通' : '立即沟通'}</a>` +
+            `</div>` +
+          `</div>` +
+          `<div class="detail-company-bar">` +
+            `<span class="company-name">${escapeHtmlLocal(displayJob.company)}</span>` +
+            `<a href="/job_detail/${escapeHtmlLocal(displayJob.jobId)}.html" style="font-size:12px;color:#0e7490;">查看岗位链接</a>` +
+          `</div>` +
+          `<ul class="job-label-list">${tagsHtml}</ul>` +
+          `<div>` +
+            `<h4 class="detail-section-title">职位描述</h4>` +
+            `<div class="desc">${escapeHtmlLocal(displayJob.description)}</div>` +
+          `</div>`;
+
+        const detailLink = elDetail.querySelector('a[href*="/job_detail/"]');
+        if (detailLink) {
+          detailLink.addEventListener('click', (e) => e.preventDefault());
+        }
+
+        const btnCollect = document.getElementById('btnCollectMock');
+        if (btnCollect) {
+          btnCollect.addEventListener('click', () => {
+            btnCollect.textContent = btnCollect.textContent === '收藏' ? '已收藏' : '收藏';
+          });
+        }
+
+        const btnForbidden = document.getElementById('btnForbiddenMock');
+        if (btnForbidden) {
+          btnForbidden.addEventListener('click', () => {
+            appendUiLog('⚠️ 危险按钮「投递简历」被点击！（自动引擎绝不应触发此日志）');
+          });
+        }
+
+        const btnGreet = document.getElementById('btnGreetMock');
+        if (btnGreet) {
+          btnGreet.addEventListener('click', () => {
+            if (state.communicatedIds.has(displayJob.jobId)) {
+              appendUiLog(`岗位「${displayJob.title}」已沟通，点击了「继续沟通」`);
+              return;
+            }
+            if (state.simulateNoModalTimeout) {
+              appendUiLog(`⏳ 已点击「立即沟通」(${displayJob.title})，但已启用「无弹窗超时模拟」，不会弹出确认弹窗！`);
+              return;
+            }
+            state.communicatedIds.add(displayJob.jobId);
+            btnGreet.textContent = '继续沟通';
+            btnGreet.classList.add('is-continued');
+            const cardEl = elList.querySelector(`.job-card-box[data-jobid="${displayJob.jobId}"]`);
+            if (cardEl) cardEl.setAttribute('data-communicated', 'true');
+            openGreetSuccessModal(displayJob);
+          });
+        }
+      }
+
+      function selectJob(jobId) {
+        state.selectedJobId = jobId;
+        const job = state.jobs.find((j) => j.jobId === jobId) || null;
+        for (const card of elList.querySelectorAll('.job-card-box')) {
+          card.classList.toggle('is-selected', card.getAttribute('data-jobid') === jobId);
+        }
+        renderDetail(job);
+      }
+
+      function openGreetSuccessModal(job) {
+        const desc = document.getElementById('greetModalDesc');
+        desc.textContent = `已使用您在 BOSS 官方设置的默认招呼语向「${job.company} · ${job.title}」发送消息。`;
+        elGreetLayer.classList.add('visible');
+        elGreetLayer.setAttribute('aria-hidden', 'false');
+        appendUiLog(`💬 弹出实测确认弹窗「已向BOSS发送消息」(${job.title})`);
+      }
+
+      function closeGreetSuccessModal() {
+        elGreetLayer.classList.remove('visible');
+        elGreetLayer.setAttribute('aria-hidden', 'true');
+      }
+
+      function renderRiskModal(kind) {
+        elRiskLayer.innerHTML = '';
+        if (!kind) {
+          elRiskLayer.classList.remove('visible');
+          elRiskLayer.setAttribute('aria-hidden', 'true');
+          return;
+        }
+        if (kind === 'captcha') {
+          elRiskLayer.innerHTML =
+            `<div class="verify-slider-wrap" data-bja-blocker="captcha" role="dialog">` +
+              `<h3 class="modal-title">安全验证（滑块验证码）</h3>` +
+              `<p class="modal-desc">检测到当前操作需完成行为安全验证，请拖动滑块完成人机验证。</p>` +
+              `<div class="slider-track-mock">➡️ 按住滑块拖动到最右边完成安全验证</div>` +
+              `<div class="modal-actions">` +
+                `<button type="button" class="cancel-btn" id="btnCloseRiskModal">模拟人工完成验证</button>` +
+              `</div>` +
+            `</div>`;
+          appendUiLog('🛡️ 已注入「滑块验证码」阻断组件');
+        } else if (kind === 'limit') {
+          elRiskLayer.innerHTML =
+            `<div class="boss-dialog" role="dialog">` +
+              `<h3 class="modal-title">今日沟通次数已达上限</h3>` +
+              `<p class="modal-desc">您今日主动发起沟通次数已达平台上限，请明天再继续沟通。</p>` +
+              `<div class="modal-actions">` +
+                `<button type="button" class="cancel-btn" id="btnCloseRiskModal">我知道了（关闭弹窗）</button>` +
+              `</div>` +
+            `</div>`;
+          appendUiLog('🛑 已注入「今日沟通次数已达上限」阻断弹窗');
+        }
+        elRiskLayer.classList.add('visible');
+        elRiskLayer.setAttribute('aria-hidden', 'false');
+        const closeBtn = document.getElementById('btnCloseRiskModal');
+        if (closeBtn) {
+          closeBtn.addEventListener('click', () => renderRiskModal(null));
+        }
+      }
+
+      function renderChatView() {
+        elChatList.innerHTML = '';
+        for (const conv of state.chatConversations) {
+          const item = document.createElement('div');
+          item.className = 'geek-item' + (conv.hasHrReply ? ' hr-replied' : '');
+          item.setAttribute('data-company', conv.company);
+          item.setAttribute('data-title', conv.title);
+          item.setAttribute('data-has-hr-reply', conv.hasHrReply ? 'true' : 'false');
+          item.innerHTML =
+            `<div>` +
+              `<div class="company-name">${escapeHtmlLocal(conv.company)}</div>` +
+              `<div class="job-name" style="font-size:12px;color:#64748b;">${escapeHtmlLocal(conv.title)}</div>` +
+            `</div>` +
+            (conv.hasHrReply ? `<span class="notice-badge">${conv.unread || 1}</span>` : `<span style="font-size:11px;color:#94a3b8;">未回复</span>`);
+          elChatList.appendChild(item);
+        }
+      }
+
+      function setChatMode(enabled) {
+        state.chatMode = Boolean(enabled);
+        document.documentElement.setAttribute('data-bja-page-type', state.chatMode ? 'chat' : 'job_search');
+        elJobListCol.style.display = state.chatMode ? 'none' : 'flex';
+        elDetail.style.display = state.chatMode ? 'none' : 'flex';
+        elChatView.classList.toggle('visible', state.chatMode);
+        document.getElementById('navJobsTab').classList.toggle('active', !state.chatMode);
+        document.getElementById('navChatTab').classList.toggle('active', state.chatMode);
+        const btn = document.getElementById('btnSwitchChatMode');
+        btn.classList.toggle('mode-active', state.chatMode);
+        btn.textContent = state.chatMode ? '返回双栏职位列表页' : '切换为模拟聊天页 HR 回复';
+        if (state.chatMode) {
+          renderChatView();
+          appendUiLog('💬 已切换至模拟 BOSS 聊天页（可点击「同步聊天页回复」验证只读回复率更新）');
+        } else {
+          appendUiLog('📋 已返回双栏职位搜索列表页');
+        }
+      }
+
+      function loadNextBatchIfPossible() {
+        if (state.loadedBatchIndex + 1 >= JOB_BATCHES.length) return false;
+        state.loadedBatchIndex += 1;
+        const nextJobs = cloneBatch(state.loadedBatchIndex);
+        state.jobs.push(...nextJobs);
+        for (const job of nextJobs) {
+          elList.appendChild(createCardElement(job));
+        }
+        elListCount.textContent = `已加载 ${state.jobs.length} 个（第 ${state.loadedBatchIndex + 1}/${JOB_BATCHES.length} 批）`;
+        elListHint.textContent =
+          state.loadedBatchIndex + 1 < JOB_BATCHES.length
+            ? '向下滚动列表可继续加载下一批岗位...'
+            : '已加载全部模拟岗位（后续空滚动将触发 5 次空滚自动结束）';
+        appendUiLog(`📥 滚动触发懒加载：新增第 ${state.loadedBatchIndex + 1} 批共 ${nextJobs.length} 个岗位`);
+        return true;
+      }
+
+      elList.addEventListener('scroll', () => {
+        const nearBottom = elList.scrollTop + elList.clientHeight >= elList.scrollHeight - 40;
+        if (nearBottom) {
+          loadNextBatchIfPossible();
+        }
+      });
+
+      document.getElementById('btnModalStay').addEventListener('click', () => {
+        closeGreetSuccessModal();
+        appendUiLog('✅ 点击「留在此页」，关闭确认弹窗并继续停留在双栏列表');
+      });
+
+      document.getElementById('btnModalContinue').addEventListener('click', () => {
+        closeGreetSuccessModal();
+        appendUiLog('⚠️ 点击了「继续沟通」（自动执行引擎绝不允许误点此按钮）');
+      });
+
+      document.getElementById('btnInjectCaptcha').addEventListener('click', () => renderRiskModal('captcha'));
+      document.getElementById('btnInjectLimit').addEventListener('click', () => renderRiskModal('limit'));
+
+      document.getElementById('btnToggleMismatch').addEventListener('click', (e) => {
+        state.simulateMismatch = !state.simulateMismatch;
+        e.target.classList.toggle('active', state.simulateMismatch);
+        e.target.textContent = `模拟右侧串岗错位：${state.simulateMismatch ? '开' : '关'}`;
+        selectJob(state.selectedJobId);
+      });
+
+      document.getElementById('btnToggleForbidden').addEventListener('click', (e) => {
+        state.simulateForbiddenBtn = !state.simulateForbiddenBtn;
+        e.target.classList.toggle('active', state.simulateForbiddenBtn);
+        e.target.textContent = `模拟危险「投递简历」按钮：${state.simulateForbiddenBtn ? '开' : '关'}`;
+        selectJob(state.selectedJobId);
+      });
+
+      document.getElementById('btnToggleNoModal').addEventListener('click', (e) => {
+        state.simulateNoModalTimeout = !state.simulateNoModalTimeout;
+        e.target.classList.toggle('active', state.simulateNoModalTimeout);
+        e.target.textContent = `模拟点击无弹窗超时(结果未知)：${state.simulateNoModalTimeout ? '开' : '关'}`;
+      });
+
+      document.getElementById('btnSwitchChatMode').addEventListener('click', () => {
+        setChatMode(!state.chatMode);
+      });
+
+      function resetAll() {
+        state.loadedBatchIndex = 0;
+        state.jobs = cloneBatch(0);
+        state.communicatedIds = new Set(['MOCK_DONE_05']);
+        state.simulateMismatch = false;
+        state.simulateForbiddenBtn = false;
+        state.simulateNoModalTimeout = false;
+        document.getElementById('btnToggleMismatch').classList.remove('active');
+        document.getElementById('btnToggleMismatch').textContent = '模拟右侧串岗错位：关';
+        document.getElementById('btnToggleForbidden').classList.remove('active');
+        document.getElementById('btnToggleForbidden').textContent = '模拟危险「投递简历」按钮：关';
+        document.getElementById('btnToggleNoModal').classList.remove('active');
+        document.getElementById('btnToggleNoModal').textContent = '模拟点击无弹窗超时(结果未知)：关';
+        closeGreetSuccessModal();
+        renderRiskModal(null);
+        setChatMode(false);
+        renderList();
+        selectJob(state.jobs[0].jobId);
+        appendUiLog('🔄 已重置全部模拟数据与异常开关');
+        if (window.__BJA_MOCK_RESET_HOOK__) window.__BJA_MOCK_RESET_HOOK__();
+      }
+
+      document.getElementById('btnResetMock').addEventListener('click', resetAll);
+
+      // 暴露给下方 ESM 模块用于滚动补载与日志输出
+      window.__BJA_MOCK_PAGE_API__ = { appendUiLog, loadNextBatchIfPossible, resetAll };
+
+      // 初始渲染第 1 批 6 个典型岗位
+      state.jobs = cloneBatch(0);
+      renderList();
+      selectJob(state.jobs[0].jobId);
+    })();
+  </script>
+
+  <!-- 直连项目真实 ESM 模块的微型控制台（HTTP 静态预览可用，file:// 下优雅提示 CORS 原因） -->
+  <script type="module">
+    const badge = document.getElementById('esmStatusBadge');
+    const notice = document.getElementById('corsNotice');
+    const log = (msg) => window.__BJA_MOCK_PAGE_API__?.appendUiLog(msg);
+
+    function disableConsoleButtons(reason) {
+      for (const id of ['btnScanNow', 'btnStartExec', 'btnPauseExec', 'btnResumeExec', 'btnStopExec', 'btnSyncChat']) {
+        const b = document.getElementById(id);
+        if (b) b.disabled = true;
+      }
+      badge.textContent = reason;
+      notice.classList.add('error');
+    }
+
+    if (window.location.protocol === 'file:') {
+      disableConsoleButtons('⚠️ file:// 模式（浏览器 CORS 限制 ESM 导入）');
+      log('ℹ️ 当前为 file:// 打开：双栏列表、详情、确认弹窗与全部异常注入均已就绪；如需右侧直连真实 ESM 执行引擎，请通过 http://127.0.0.1 本地预览打开。');
+    } else {
+      try {
+        const [
+          { EXEC_STATUS, JOB_STATUS_LABELS },
+          { MSG, createMessage },
+          { createMemoryStorageArea, createStorageAdapter },
+          { escapeHtml },
+          { createBackgroundController },
+          { createDomPageAdapter },
+          { createBadgeOverlay },
+          { createAutoExecutor }
+        ] = await Promise.all([
+          import('../src/shared/constants.js'),
+          import('../src/shared/protocol.js'),
+          import('../src/shared/storage.js'),
+          import('../src/shared/utils.js'),
+          import('../src/background/service-worker.js'),
+          import('../src/content/page-adapter.js'),
+          import('../src/content/badge-overlay.js'),
+          import('../src/content/executor.js')
+        ]);
+
+        badge.textContent = '✅ 已直连项目真实 ESM 引擎';
+
+        let storage;
+        let controller;
+        let executor;
+        const adapter = createDomPageAdapter(document, window);
+        const badgeOverlay = createBadgeOverlay(document, window);
+
+        const elStatusText = document.getElementById('execStatusText');
+        const elStatusPill = document.getElementById('execStatusPill');
+        const elCooldownText = document.getElementById('cooldownText');
+        const elCooldownBar = document.getElementById('cooldownBar');
+        const elBlocker = document.getElementById('blockerBanner');
+        const elEvalList = document.getElementById('evalList');
+        const elReplyRate = document.getElementById('consoleReplyRate');
+
+        function renderSnapshot(snap) {
+          if (!snap) return;
+          elStatusText.textContent = snap.statusLabel || snap.status;
+          elStatusPill.textContent = snap.status;
+          elStatusPill.className = 'status-pill ' + (
+            snap.status === EXEC_STATUS.BLOCKED ? 'blocked'
+              : snap.status === EXEC_STATUS.COMPLETED ? 'completed'
+              : snap.status === EXEC_STATUS.PAUSED ? 'paused' : ''
+          );
+
+          document.getElementById('kpiScanned').textContent = String(snap.counts?.scanned ?? 0);
+          document.getElementById('kpiReady').textContent = String(snap.counts?.eligible ?? 0);
+          document.getElementById('kpiSent').textContent = String(snap.counts?.sent ?? 0);
+          document.getElementById('kpiEmptyScroll').textContent =
+            `${snap.scroll?.emptyScrollCount ?? 0}/${snap.scroll?.maxEmptyScrolls ?? 5}`;
+
+          if (snap.stats?.allTime) {
+            elReplyRate.textContent =
+              `回复率 ${snap.stats.allTime.responseRate.toFixed(1)}% (${snap.stats.allTime.repliedCount}/${snap.stats.allTime.totalGreeted})`;
+          }
+
+          if (snap.cooldown?.active) {
+            elCooldownText.textContent = `${snap.cooldown.remainingText} / ${snap.cooldown.totalSec.toFixed(1)}s`;
+            elCooldownBar.style.width = `${snap.cooldown.progress}%`;
+          } else {
+            elCooldownText.textContent = '未冷却';
+            elCooldownBar.style.width = '0%';
+          }
+
+          if (snap.blocker) {
+            elBlocker.classList.add('visible');
+            elBlocker.innerHTML =
+              `<strong>⚠️ ${escapeHtml(snap.blocker.title)}</strong><br>` +
+              `原因：${escapeHtml(snap.blocker.what)}<br>` +
+              `发送态：${escapeHtml(snap.blocker.sentStatus)}<br>` +
+              `下一步：${escapeHtml(snap.blocker.nextStep)}`;
+          } else {
+            elBlocker.classList.remove('visible');
+            elBlocker.textContent = '';
+          }
+
+          if (Array.isArray(snap.jobs) && snap.jobs.length > 0) {
+            elEvalList.innerHTML = snap.jobs
+              .map((j) => {
+                const label = JOB_STATUS_LABELS[j.status] || j.status;
+                const reason = (j.skipReasons && j.skipReasons[0]) || (j.matchedKeywords || []).slice(0, 4).join('、') || '综合满足条件';
+                return (
+                  `<div class="eval-row">` +
+                    `<div class="eval-row-head">` +
+                      `<span>${escapeHtml(j.title)}</span>` +
+                      `<span style="color:#0e7490;">${j.totalScore}分 · ${escapeHtml(label)}</span>` +
+                    `</div>` +
+                    `<div class="eval-row-sub">${escapeHtml(j.company)} | ${escapeHtml(j.city || '-')} | 完整度 ${j.completeness}%</div>` +
+                    `<div class="eval-row-sub">${escapeHtml(reason)}</div>` +
+                  `</div>`
+                );
+              })
+              .join('');
+          }
+        }
+
+        async function initRuntime() {
+          if (executor) executor.destroy();
+          badgeOverlay.clearAll();
+          storage = createStorageAdapter(createMemoryStorageArea());
+          controller = createBackgroundController({ storage });
+
+          await controller.handleMessage(createMessage(MSG.SAVE_PROFILE, {
+            targetPositions: ['AI算法工程师', '大模型工程师', 'RAG与Agent算法工程师'],
+            targetCities: ['成都', '杭州'],
+            allowRemote: true,
+            minSalaryK: 20,
+            maxSalaryK: 45,
+            skills: ['Python', 'PyTorch', '大模型', 'RAG'],
+            experienceYears: 3,
+            education: 'master',
+            confirmed: true
+          }));
+          await controller.handleMessage(createMessage(MSG.UPDATE_ONBOARDING, {
+            riskAcknowledged: true,
+            bossGreetingConfirmed: true
+          }));
+          await controller.handleMessage(createMessage(MSG.SAVE_EXEC_CONFIG, {
+            masterEnabled: true,
+            dailyLimit: 300,
+            minIntervalSec: 40,
+            maxIntervalSec: 80,
+            showPageBadges: true
+          }));
+          controller.registerSidePanelPort({
+            onMessage: { addListener: () => {} },
+            onDisconnect: { addListener: () => {} },
+            postMessage: () => {}
+          });
+
+          const bridge = {
+            getStateSnapshot: () => controller.handleMessage(createMessage(MSG.GET_STATE_SNAPSHOT)),
+            getRecords: () => controller.handleMessage(createMessage(MSG.GET_RECORDS)),
+            upsertRecord: (p) => controller.handleMessage(createMessage(MSG.UPSERT_RECORD, p)),
+            appendLog: (e) => {
+              if (e?.reason) log(`[${e.event || 'exec'}] ${e.reason}`);
+              return controller.handleMessage(createMessage(MSG.APPEND_LOG, e));
+            },
+            acquireSessionLock: (p) => controller.handleMessage(createMessage(MSG.ACQUIRE_SESSION_LOCK, p)),
+            heartbeatSession: (p) => controller.handleMessage(createMessage(MSG.HEARTBEAT_SESSION, p)),
+            releaseSessionLock: (p) => controller.handleMessage(createMessage(MSG.RELEASE_SESSION_LOCK, p)),
+            onUpdate: renderSnapshot
+          };
+
+          const fastDemo = document.getElementById('chkFastDemo').checked;
+          executor = createAutoExecutor({
+            adapter,
+            bridge,
+            badgeOverlay,
+            sidePanelOpen: true,
+            timings: {
+              cardSwitchDelayMs: 350,
+              detailSyncTimeoutMs: 2500,
+              modalConfirmTimeoutMs: 3000,
+              modalCloseTimeoutMs: 2000,
+              scrollWaitTimeoutMs: 900,
+              cooldownScale: fastDemo ? 0.04 : 1
+            }
+          });
+          renderSnapshot(executor.getSnapshot());
+        }
+
+        await initRuntime();
+        window.__BJA_MOCK_RESET_HOOK__ = () => {
+          initRuntime().catch(() => {});
+        };
+
+        document.getElementById('chkFastDemo').addEventListener('change', (e) => {
+          if (executor) executor.timings.cooldownScale = e.target.checked ? 0.04 : 1;
+        });
+
+        document.getElementById('btnScanNow').addEventListener('click', async () => {
+          const res = await executor.scanCurrentPage();
+          if (!res.ok) log(`❌ 扫描失败：${res.error}`);
+          else log(`🔍 扫描完成：共 ${res.data.counts.scanned} 个岗位，可发送 ${res.data.counts.eligible} 个`);
+        });
+
+        document.getElementById('btnStartExec').addEventListener('click', async () => {
+          const res = await executor.start();
+          if (!res.ok) log(`⛔ 启动被拦截：${res.error}`);
+          else log('▶️ 已启动受监督持续自动执行');
+        });
+
+        document.getElementById('btnPauseExec').addEventListener('click', async () => {
+          await executor.pause('演示控制台手动暂停');
+        });
+
+        document.getElementById('btnResumeExec').addEventListener('click', async () => {
+          const res = await executor.resume();
+          if (!res.ok) log(`⛔ 恢复被拦截：${res.error}`);
+        });
+
+        document.getElementById('btnStopExec').addEventListener('click', async () => {
+          await executor.stop('演示控制台手动停止');
+        });
+
+        document.getElementById('btnSyncChat').addEventListener('click', async () => {
+          const page = adapter.detectPage();
+          if (page.pageType !== 'chat') {
+            log('ℹ️ 请先点击顶部「切换为模拟聊天页 HR 回复」后再同步聊天页回复');
+            return;
+          }
+          const items = adapter.scanChatRepliesReadOnly();
+          const res = await controller.handleMessage(createMessage(MSG.SYNC_CHAT_REPLIES, { items }));
+          if (res.ok) {
+            elReplyRate.textContent =
+              `回复率 ${res.data.stats.allTime.responseRate.toFixed(1)}% (${res.data.stats.allTime.repliedCount}/${res.data.stats.allTime.totalGreeted})`;
+            log(`📈 聊天页只读同步完成：更新 ${res.data.updatedCount} 条为已回复，当前回复率 ${res.data.stats.allTime.responseRate.toFixed(1)}%`);
+          }
+        });
+      } catch (err) {
+        disableConsoleButtons('⚠️ ESM 加载失败（请使用本地 HTTP 预览）');
+        log(`⚠️ 真实 ESM 控制台加载失败：${err?.message || err}`);
+      }
+    }
+  </script>
+</body>
+</html>

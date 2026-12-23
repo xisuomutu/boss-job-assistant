@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BOSS 求职辅助助手 - 规则与系统设置</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="opt-page">
+    <header class="opt-header">
+      <div class="opt-header-main">
+        <div class="opt-brand">
+          <span class="opt-brand-mark" aria-hidden="true"></span>
+          <div>
+            <h1 class="opt-title">BOSS 求职辅助助手 · 规则与系统设置</h1>
+            <p class="opt-subtitle">零 AI 纯本地确定性规则引擎 · 所有配置均仅存储在本机浏览器</p>
+          </div>
+        </div>
+        <div class="opt-header-meta">
+          <span class="meta-pill" id="opt-version">v-</span>
+          <span class="meta-pill" id="opt-master-pill">总开关：关闭</span>
+          <span class="meta-pill" id="opt-profile-pill">求职条件：待确认</span>
+        </div>
+      </div>
+      <nav class="opt-nav" aria-label="设置分区导航">
+        <a href="#sec-weights">权重与阈值</a>
+        <a href="#sec-rules">必需与排除</a>
+        <a href="#sec-aliases">规则词典别名</a>
+        <a href="#sec-exec">执行限额与回复率</a>
+        <a href="#sec-data">备份与安全清理</a>
+      </nav>
+    </header>
+
+    <main class="opt-main">
+      <!-- 冲突校验告警区 -->
+      <section class="conflict-banner" id="opt-conflict-banner" role="alert" hidden>
+        <strong class="conflict-title">规则校验未通过，请先修正以下冲突：</strong>
+        <ul class="conflict-list" id="opt-conflict-list"></ul>
+      </section>
+
+      <!-- 1. 6 维权重与阈值 -->
+      <section class="opt-card" id="sec-weights">
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">1. 六维匹配权重与双阈值</h2>
+            <p class="sec-desc">系统会自动将六项权重归一化为 100% 进行加权计分；禁止全部设为 0。</p>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-reset-weights">恢复默认权重</button>
+        </div>
+
+        <div class="weights-grid">
+          <div class="weight-item">
+            <div class="weight-head">
+              <label for="w-position">岗位名称匹配</label>
+              <span class="weight-pct" id="wp-position">20.0%</span>
+            </div>
+            <input type="number" class="input" id="w-position" min="0" max="100" step="1">
+          </div>
+          <div class="weight-item">
+            <div class="weight-head">
+              <label for="w-city">期望城市匹配</label>
+              <span class="weight-pct" id="wp-city">10.0%</span>
+            </div>
+            <input type="number" class="input" id="w-city" min="0" max="100" step="1">
+          </div>
+          <div class="weight-item">
+            <div class="weight-head">
+              <label for="w-salary">薪资区间匹配</label>
+              <span class="weight-pct" id="wp-salary">15.0%</span>
+            </div>
+            <input type="number" class="input" id="w-salary" min="0" max="100" step="1">
+          </div>
+          <div class="weight-item">
+            <div class="weight-head">
+              <label for="w-skills">核心技能匹配</label>
+              <span class="weight-pct" id="wp-skills">30.0%</span>
+            </div>
+            <input type="number" class="input" id="w-skills" min="0" max="100" step="1">
+          </div>
+          <div class="weight-item">
+            <div class="weight-head">
+              <label for="w-experience">工作经验匹配</label>
+              <span class="weight-pct" id="wp-experience">15.0%</span>
+            </div>
+            <input type="number" class="input" id="w-experience" min="0" max="100" step="1">
+          </div>
+          <div class="weight-item">
+            <div class="weight-head">
+              <label for="w-education">学历要求匹配</label>
+              <span class="weight-pct" id="wp-education">10.0%</span>
+            </div>
+            <input type="number" class="input" id="w-education" min="0" max="100" step="1">
+          </div>
+        </div>
+
+        <div class="weight-summary" id="weight-sum-hint">当前权重总和：100（已自动按比例归一化）</div>
+
+        <div class="grid-3 mt-14">
+          <div class="field">
+            <label class="field-label" for="th-candidate">候选最低分 (0~100)</label>
+            <input type="number" class="input" id="th-candidate" min="0" max="100" step="1">
+            <span class="field-hint">默认 55，低于此分直接跳过。</span>
+          </div>
+          <div class="field">
+            <label class="field-label" for="th-autosend">自动沟通最低分 (0~100)</label>
+            <input type="number" class="input" id="th-autosend" min="0" max="100" step="1">
+            <span class="field-hint">默认 70，必须大于等于候选最低分。</span>
+          </div>
+          <div class="field">
+            <label class="field-label" for="th-completeness">详情最低完整度 (%)</label>
+            <input type="number" class="input" id="th-completeness" min="0" max="100" step="1">
+            <span class="field-hint">默认 70%，信息过少不自动发送。</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 必需项与排除项 -->
+      <section class="opt-card" id="sec-rules">
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">2. 必需项与排除项（排除项拥有最高优先级）</h2>
+            <p class="sec-desc">命中任一排除项直接跳过；必需项缺失详情时标记为「需人工确认」绝不盲发。</p>
+          </div>
+        </div>
+
+        <div class="sub-block">
+          <h3 class="sub-title">必需满足条件</h3>
+          <div class="check-grid">
+            <label class="check-item"><input type="checkbox" id="req-position"><span>必须命中目标岗位</span></label>
+            <label class="check-item"><input type="checkbox" id="req-city"><span>必须命中期望城市</span></label>
+            <label class="check-item"><input type="checkbox" id="req-salary"><span>必须满足期望薪资</span></label>
+            <label class="check-item"><input type="checkbox" id="req-experience"><span>必须满足经验要求</span></label>
+            <label class="check-item"><input type="checkbox" id="req-education"><span>必须满足学历要求</span></label>
+            <label class="check-item"><input type="checkbox" id="req-strict-missing"><span>严格缺失策略（必需项字段缺失时标「待确认」不盲发）</span></label>
+          </div>
+          <div class="field mt-10">
+            <label class="field-label" for="req-skills">必备核心技能（逗号分隔，职位必须全部命中）</label>
+            <input type="text" class="input" id="req-skills" placeholder="例如：Python, PyTorch（留空表示不强制单技能）">
+          </div>
+        </div>
+
+        <div class="sub-block mt-14">
+          <h3 class="sub-title">硬性排除规则</h3>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="exc-title">排除职位标题词</label>
+              <input type="text" class="input" id="exc-title" placeholder="例如：销售, 客服, 教培">
+            </div>
+            <div class="field">
+              <label class="field-label" for="exc-company">排除公司名称词</label>
+              <input type="text" class="input" id="exc-company" placeholder="例如：外包公司A, 某劳务派遣">
+            </div>
+            <div class="field">
+              <label class="field-label" for="exc-desc">排除职责/描述词</label>
+              <input type="text" class="input" id="exc-desc" placeholder="例如：大小周, 驻场, 接受出差半年">
+            </div>
+            <div class="field">
+              <label class="field-label" for="exc-cities">排除城市</label>
+              <input type="text" class="input" id="exc-cities" placeholder="例如：某不考虑城市">
+            </div>
+            <div class="field">
+              <label class="field-label" for="exc-min-salary">最低月薪底线 (K，0 表示不限)</label>
+              <input type="number" class="input" id="exc-min-salary" min="0" max="500" step="1">
+              <span class="field-hint">岗位薪资上限低于此底线将直接排除。</span>
+            </div>
+            <div class="field">
+              <label class="field-label" for="exc-work-modes">排除工作方式</label>
+              <input type="text" class="input" id="exc-work-modes" placeholder="默认：兼职, 实习, 外包">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 自定义规则词典别名 -->
+      <section class="opt-card" id="sec-aliases">
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">3. 自定义规则词典别名</h2>
+            <p class="sec-desc">扩展本地静态词典，每行一条，格式为 <code>标准词=别名1,别名2</code>。</p>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="field">
+            <label class="field-label" for="alias-positions">岗位别名</label>
+            <textarea class="textarea" id="alias-positions" rows="5" placeholder="AI算法工程师=大模型算法,LLM算法&#10;后端开发工程师=服务端开发,Java后台"></textarea>
+          </div>
+          <div class="field">
+            <label class="field-label" for="alias-skills">技能别名</label>
+            <textarea class="textarea" id="alias-skills" rows="5" placeholder="大模型=LLM,AIGC,大语言模型&#10;Kubernetes=K8s,容器编排"></textarea>
+          </div>
+          <div class="field">
+            <label class="field-label" for="alias-cities">城市别名</label>
+            <textarea class="textarea" id="alias-cities" rows="5" placeholder="成都=蓉城,高新区&#10;上海=魔都"></textarea>
+          </div>
+        </div>
+
+        <div class="sec-footer">
+          <span class="sec-footer-note">保存规则后将自动校验冲突，并使旧运行会话失效以确保最新规则生效。</span>
+          <button type="button" class="btn btn-primary" id="btn-save-rules">保存匹配规则</button>
+        </div>
+      </section>
+
+      <!-- 4. 执行限额与回复率设置 -->
+      <section class="opt-card" id="sec-exec">
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">4. 执行限额、安全策略与回复率设置</h2>
+            <p class="sec-desc">系统强制执行硬性安全护栏：每日最多 300 次、随机冷却间隔不得低于 20.0 秒。</p>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="field">
+            <label class="field-label" for="cfg-daily-limit">每日最大沟通数 (1~300)</label>
+            <input type="number" class="input" id="cfg-daily-limit" min="1" max="300" step="1">
+            <span class="field-hint">默认 300，超限值保存时自动钳位。</span>
+          </div>
+          <div class="field">
+            <label class="field-label" for="cfg-min-interval">随机间隔下限 (秒，20.0~300.0)</label>
+            <input type="number" class="input" id="cfg-min-interval" min="20" max="300" step="0.1">
+            <span class="field-hint">默认 40.0s，保留 1 位小数。</span>
+          </div>
+          <div class="field">
+            <label class="field-label" for="cfg-max-interval">随机间隔上限 (秒，20.0~300.0)</label>
+            <input type="number" class="input" id="cfg-max-interval" min="20" max="300" step="0.1">
+            <span class="field-hint">默认 80.0s，须大于等于下限。</span>
+          </div>
+        </div>
+
+        <div class="check-grid mt-14">
+          <label class="check-item"><input type="checkbox" id="cfg-only-complete"><span>仅向完整度达标岗位自动发送</span></label>
+          <label class="check-item"><input type="checkbox" id="cfg-stop-on-failure"><span>遇到发送失败或异常立即停止</span></label>
+          <label class="check-item"><input type="checkbox" id="cfg-confirm-before-start"><span>每次点击开始执行前弹出确认</span></label>
+          <label class="check-item"><input type="checkbox" id="cfg-show-badges"><span>侧边栏打开时在页面显示轻量状态角标</span></label>
+          <label class="check-item"><input type="checkbox" id="cfg-auto-detect-replies"><span>聊天页自动只读检测 HR 回复以统计回复率</span></label>
+        </div>
+
+        <div class="grid-2 mt-14">
+          <div class="field">
+            <label class="field-label" for="cfg-log-retention">运行日志保留天数 (1~90 天)</label>
+            <input type="number" class="input" id="cfg-log-retention" min="1" max="90" step="1">
+            <span class="field-hint">过期仅清理运行日志，永久保留已沟通去重台账。</span>
+          </div>
+          <div class="field">
+            <label class="field-label" for="cfg-account-note">当前账号备注（选填，最多 60 字）</label>
+            <input type="text" class="input" id="cfg-account-note" maxlength="60" placeholder="例如：主号 - 2026 春招">
+          </div>
+        </div>
+
+        <div class="onboarding-readonly mt-14" id="cfg-onboarding-status">首次风险与默认招呼语确认状态：加载中...</div>
+
+        <div class="sec-footer">
+          <span class="sec-footer-note">超出安全范围的参数将在保存时自动钳位并回写到输入框。</span>
+          <button type="button" class="btn btn-primary" id="btn-save-exec">保存执行配置</button>
+        </div>
+      </section>
+
+      <!-- 5. 数据备份与安全清理 -->
+      <section class="opt-card" id="sec-data">
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title">5. 数据备份与安全清理</h2>
+            <p class="sec-desc">全量备份包含求职条件、匹配规则、执行配置、已沟通台账与运行日志；导入恢复后会自动关闭总开关以保安全。</p>
+          </div>
+        </div>
+
+        <div class="backup-row">
+          <button type="button" class="btn btn-secondary" id="btn-export-all">导出全量备份 JSON</button>
+          <button type="button" class="btn btn-outline" id="btn-import-all">导入备份 JSON</button>
+          <input type="file" id="input-import-file" accept=".json,application/json" hidden>
+        </div>
+        <div class="inline-feedback mt-10" id="data-feedback" hidden></div>
+
+        <div class="danger-zone mt-14">
+          <div class="danger-item">
+            <div>
+              <strong class="danger-title">仅清空运行日志</strong>
+              <p class="danger-desc">删除所有执行过程排障日志，<strong>不会影响已沟通去重台账与回复率统计</strong>。</p>
+            </div>
+            <button type="button" class="btn btn-outline-danger btn-sm" id="btn-clear-logs-opt">清空运行日志</button>
+          </div>
+
+          <div class="danger-item danger-item-critical">
+            <div>
+              <strong class="danger-title text-danger">清空已沟通去重台账（高危不可恢复）</strong>
+              <p class="danger-desc">
+                <strong>严正警告：清空后将无法防止对历史职位重复沟通！</strong>同时累计沟通数、回复率、面试率均会归零。请务必先导出全量备份。
+              </p>
+            </div>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-clear-records-opt">清空去重台账</button>
+          </div>
+
+          <!-- 二次确认展开面板 -->
+          <div class="confirm-box" id="clear-records-confirm-box" hidden>
+            <p class="confirm-warn-text">
+              您即将永久删除全部已沟通去重记录。删除后系统无法识别此前已打过招呼的岗位，可能造成重复打招呼！
+            </p>
+            <label class="check-item">
+              <input type="checkbox" id="chk-confirm-clear-records">
+              <span>我已了解「清空后无法防止重复沟通」的后果，并确认要永久清空全部台账</span>
+            </label>
+            <div class="confirm-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-clear-records">取消</button>
+              <button type="button" class="btn btn-danger btn-sm" id="btn-do-clear-records" disabled>确认永久清空台账</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div class="toast-container" id="toast-container" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

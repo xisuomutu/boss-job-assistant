@@ -1,0 +1,2069 @@
+/**
+ * BOSS直聘智能筛选助手 v1.1 全量原生单元测试套件（零第三方依赖）
+ * 运行方式：
+ *   node --test tests/engine.test.mjs
+ *   或 node tests/engine.test.mjs
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  APP_VERSION,
+  BLOCKING_RECORD_STATUSES,
+  DEFAULT_EXEC_CONFIG,
+  DEFAULT_PROFILE,
+  DEFAULT_RULES,
+  EDUCATION_LEVELS,
+  EXEC_STATUS,
+  HARD_LIMITS,
+  JOB_STATUS,
+  PAGE_TYPES
+} from '../src/shared/constants.js';
+import { normalizeCityName } from '../src/shared/dictionaries.js';
+import { MSG, createMessage } from '../src/shared/protocol.js';
+import { createMemoryStorageArea, createStorageAdapter } from '../src/shared/storage.js';
+import {
+  downloadJsonFile,
+  escapeHtml,
+  formatCountdownSec,
+  formatFilenameTimestamp,
+  formatLocalDate,
+  isAllowedBossHost,
+  matchTermWithBoundary,
+  pickRandomIntervalSec
+} from '../src/shared/utils.js';
+
+import {
+  detectWorkModes,
+  extractJobSkills,
+  normalizeJob,
+  parseEducationLevel,
+  parseExperienceMinYears,
+  parseSalaryRangeK
+} from '../src/engine/job-normalizer.js';
+import { evaluateJob, sortMatchedJobs, validateRulesConflict } from '../src/engine/matcher.js';
+import { buildJobIdentity, checkDeduplication } from '../src/engine/deduplicator.js';
+import { computeStats } from '../src/engine/stats.js';
+import { createBackgroundController } from '../src/background/service-worker.js';
+import {
+  collectDomDiagnostics,
+  detectPage,
+  detectRiskOrBlocker,
+  findGreetSuccessModal,
+  inspectActionButton,
+  scanChatRepliesReadOnly,
+  verifyDetailMatchesCard
+} from '../src/content/page-adapter.js';
+import { createAutoExecutor } from '../src/content/executor.js';
+
+// ================== 公共测试夹具 ==================
+
+function makeBaseProfile(overrides = {}) {
+  return {
+    ...DEFAULT_PROFILE,
+    targetPositions: ['AI算法工程师', '大模型工程师'],
+    targetCities: ['成都', '杭州'],
+    allowRemote: true,
+    minSalaryK: 20,
+    maxSalaryK: 40,
+    skills: ['Python', 'PyTorch', '大模型', 'RAG'],
+    experienceYears: 3,
+    education: 'master',
+    confirmed: true,
+    version: 1,
+    ...overrides
+  };
+}
+
+function makeBaseRules(overrides = {}) {
+  return {
+    weights: { ...DEFAULT_RULES.weights, ...(overrides.weights || {}) },
+    required: {
+      ...DEFAULT_RULES.required,
+      skills: [...DEFAULT_RULES.required.skills],
+      ...(overrides.required || {})
+    },
+    exclude: {
+      ...DEFAULT_RULES.exclude,
+      workModes: [...DEFAULT_RULES.exclude.workModes],
+      titleKeywords: [...DEFAULT_RULES.exclude.titleKeywords],
+      companyKeywords: [...DEFAULT_RULES.exclude.companyKeywords],
+      descriptionKeywords: [...DEFAULT_RULES.exclude.descriptionKeywords],
+      cities: [...DEFAULT_RULES.exclude.cities],
+      manualJobIds: [...DEFAULT_RULES.exclude.manualJobIds],
+      ...(overrides.exclude || {})
+    },
+    thresholds: { ...DEFAULT_RULES.thresholds, ...(overrides.thresholds || {}) },
+    customAliases: {
+      positions: { ...(overrides.customAliases?.positions || {}) },
+      skills: { ...(overrides.customAliases?.skills || {}) },
+      cities: { ...(overrides.customAliases?.cities || {}) }
+    }
+  };
+}
+
+function makeGoodJob(overrides = {}) {
+  return {
+    cardIndex: 0,
+    url: 'https://www.zhipin.com/job_detail/abc123456.html',
+    domJobId: 'abc123456',
+    title: 'AI算法工程师（大模型方向）',
+    company: '星辰智算科技',
+    salaryRaw: '25-40K·15薪',
+    cityRaw: '成都·武侯区·桂溪',
+    experienceRaw: '3-5年',
+    educationRaw: '硕士',
+    tags: ['Python', 'PyTorch', 'LLM', 'RAG'],
+    description:
+      '负责企业级大语言模型微调与 RAG 知识库问答系统研发，熟练使用 Python、PyTorch、Transformers 等框架，具备扎实算法功底。',
+    alreadyCommunicated: false,
+    ...overrides
+  };
+}
+
+// ================== 1. utils.js 核心工具测试 ==================
+
+test('1. pickRandomIntervalSec(40, 80) 连续 500 次采样均在 [40.0, 80.0] 且严格保留 1 位小数', () => {
+  const uniqueValues = new Set();
+  let hasDecimalPart = false;
+
+  for (let i = 0; i < 500; i++) {
+    const val = pickRandomIntervalSec(40, 80);
+    assert.ok(val >= 40.0 && val <= 80.0, `采样越界: ${val}`);
+    const scaled = val * 10;
+    assert.ok(
+      Math.abs(scaled - Math.round(scaled)) < 1e-9,
+      `精度超出 1 位小数: ${val}`
+    );
+    uniqueValues.add(val);
+    if (Math.round(scaled) % 10 !== 0) {
+      hasDecimalPart = true;
+    }
+  }
+
+  assert.ok(uniqueValues.size > 30, `随机分布样本过少: ${uniqueValues.size}`);
+  assert.ok(hasDecimalPart, '500 次采样应包含非整数的 1 位小数样本');
+
+  // 边界与反序参数容错
+  assert.equal(pickRandomIntervalSec(80, 40, () => 0), 40.0);
+  assert.equal(pickRandomIntervalSec(40, 80, () => 0.999999), 80.0);
+  assert.equal(pickRandomIntervalSec(53.4, 53.4, () => 0.5), 53.4);
+});
+
+test('2. formatCountdownSec 严格格式化为 1 位小数 XX.Xs', () => {
+  assert.equal(formatCountdownSec(53400), '53.4s');
+  assert.equal(formatCountdownSec(40000), '40.0s');
+  assert.equal(formatCountdownSec(80000), '80.0s');
+  assert.equal(formatCountdownSec(500), '0.5s');
+  assert.equal(formatCountdownSec(0), '0.0s');
+  assert.equal(formatCountdownSec(-1200), '0.0s');
+  assert.equal(formatCountdownSec(NaN), '0.0s');
+});
+
+test('3. escapeHtml 完整转义 & < > " \' ` 杜绝文本与属性注入 XSS', () => {
+  const payload = `<img src=x onerror="alert('xss')" data-a=\`1\`>&`;
+  const escaped = escapeHtml(payload);
+  assert.equal(
+    escaped,
+    '&lt;img src=x onerror=&quot;alert(&#39;xss&#39;)&quot; data-a=&#96;1&#96;&gt;&amp;'
+  );
+  assert.equal(escaped.includes('<'), false);
+  assert.equal(escaped.includes('>'), false);
+  assert.equal(escaped.includes('"'), false);
+  assert.equal(escaped.includes("'"), false);
+  assert.equal(escaped.includes('`'), false);
+  assert.equal(escapeHtml(null), '');
+  assert.equal(escapeHtml(undefined), '');
+});
+
+test('4. matchTermWithBoundary 词边界防护（Java/C/Go/JS 不误中，独立词与中文词精确命中）', () => {
+  // 防止短英文词子串误中
+  assert.equal(matchTermWithBoundary('精通 JavaScript 和 TypeScript 开发', 'Java'), false);
+  assert.equal(matchTermWithBoundary('熟悉 C++、C#、CSS、React 前端框架', 'C'), false);
+  assert.equal(matchTermWithBoundary('使用 MongoDB 和 Django 构建服务', 'Go'), false);
+  assert.equal(matchTermWithBoundary('熟悉 Vue.js 和 React.js 框架', 'JS'), false);
+
+  // 独立英文词、中英混排、特殊符号词与中文词精准命中
+  assert.equal(matchTermWithBoundary('熟悉Java后端开发与JVM调优', 'Java'), true);
+  assert.equal(matchTermWithBoundary('熟练掌握 C/C++ 系统编程', 'C'), true);
+  assert.equal(matchTermWithBoundary('熟练掌握 C/C++ 系统编程', 'C++'), true);
+  assert.equal(matchTermWithBoundary('精通 Go 语言与高并发微服务', 'Go'), true);
+  assert.equal(matchTermWithBoundary('熟悉 JS / ES6 前端工程化', 'JS'), true);
+  assert.equal(matchTermWithBoundary('负责大语言模型与AI算法研发', 'AI算法'), true);
+  assert.equal(matchTermWithBoundary('负责大语言模型与RAG系统搭建', '大语言模型'), true);
+});
+
+test('5. isAllowedBossHost 仅允许 zhipin.com 与 boss.cn 域名', () => {
+  assert.equal(isAllowedBossHost('https://www.zhipin.com/web/geek/job'), true);
+  assert.equal(isAllowedBossHost('https://zhipin.com/'), true);
+  assert.equal(isAllowedBossHost('https://www.boss.cn/web/geek/chat'), true);
+  assert.equal(isAllowedBossHost('https://evil-zhipin.com/job'), false);
+  assert.equal(isAllowedBossHost('https://zhipin.com.attacker.tld/job'), false);
+  assert.equal(isAllowedBossHost('javascript:alert(1)'), false);
+});
+
+// ================== 2. job-normalizer.js 规整测试 ==================
+
+test('6. parseSalaryRangeK 支持月薪/年薪/13-16薪/面议与元/万换算', () => {
+  const monthly = parseSalaryRangeK('20-35K');
+  assert.equal(monthly.known, true);
+  assert.equal(monthly.minK, 20);
+  assert.equal(monthly.maxK, 35);
+  assert.equal(monthly.months, 12);
+  assert.equal(monthly.effectiveMinK, 20);
+  assert.equal(monthly.effectiveMaxK, 35);
+
+  const multiSingle = parseSalaryRangeK('24-36K·15薪');
+  assert.equal(multiSingle.known, true);
+  assert.equal(multiSingle.monthsMin, 15);
+  assert.equal(multiSingle.monthsMax, 15);
+  assert.equal(multiSingle.effectiveMinK, 30);
+  assert.equal(multiSingle.effectiveMaxK, 45);
+
+  const multiRange = parseSalaryRangeK('24-30K·13-16薪');
+  assert.equal(multiRange.known, true);
+  assert.equal(multiRange.monthsMin, 13);
+  assert.equal(multiRange.monthsMax, 16);
+  assert.equal(multiRange.effectiveMinK, 26);
+  assert.equal(multiRange.effectiveMaxK, 40);
+
+  const annual = parseSalaryRangeK('24-36万/年');
+  assert.equal(annual.known, true);
+  assert.equal(annual.period, 'year');
+  assert.equal(annual.minK, 20);
+  assert.equal(annual.maxK, 30);
+  assert.equal(annual.annualMinK, 240);
+  assert.equal(annual.annualMaxK, 360);
+
+  const yuanMonthly = parseSalaryRangeK('8000-12000元/月');
+  assert.equal(yuanMonthly.known, true);
+  assert.equal(yuanMonthly.minK, 8);
+  assert.equal(yuanMonthly.maxK, 12);
+
+  const negotiable = parseSalaryRangeK('薪资面议');
+  assert.equal(negotiable.known, false);
+  assert.equal(negotiable.negotiable, true);
+});
+
+test('7. parseExperienceMinYears 支持区间/以上/应届/以内/不限', () => {
+  const range = parseExperienceMinYears('3-5年');
+  assert.equal(range.known, true);
+  assert.equal(range.minYears, 3);
+  assert.equal(range.maxYears, 5);
+
+  const above = parseExperienceMinYears('5年以上');
+  assert.equal(above.known, true);
+  assert.equal(above.minYears, 5);
+  assert.equal(above.maxYears, null);
+
+  const unlimited = parseExperienceMinYears('经验不限');
+  assert.equal(unlimited.known, true);
+  assert.equal(unlimited.unlimited, true);
+  assert.equal(unlimited.minYears, 0);
+
+  const fresh = parseExperienceMinYears('在校/应届');
+  assert.equal(fresh.known, true);
+  assert.equal(fresh.freshGraduate, true);
+  assert.equal(fresh.minYears, 0);
+
+  const under = parseExperienceMinYears('1年以内');
+  assert.equal(under.known, true);
+  assert.equal(under.minYears, 0);
+  assert.equal(under.maxYears, 1);
+});
+
+test('8. parseEducationLevel 严格遵循学历层级与最低准入解析', () => {
+  assert.equal(parseEducationLevel('学历不限').level, EDUCATION_LEVELS.unlimited);
+  assert.equal(parseEducationLevel('大专').level, EDUCATION_LEVELS.associate);
+  assert.equal(parseEducationLevel('统招本科').level, EDUCATION_LEVELS.bachelor);
+  assert.equal(parseEducationLevel('硕士研究生').level, EDUCATION_LEVELS.master);
+  // 「博士研究生」不可被「研究生」误降级为硕士
+  assert.equal(parseEducationLevel('博士研究生').key, 'doctor');
+  assert.equal(parseEducationLevel('博士研究生').level, EDUCATION_LEVELS.doctor);
+  // 「本科及以上，硕士优先」最低准入门槛为本科
+  assert.equal(parseEducationLevel('本科及以上，硕士优先').key, 'bachelor');
+  assert.ok(EDUCATION_LEVELS.associate < EDUCATION_LEVELS.bachelor);
+  assert.ok(EDUCATION_LEVELS.bachelor < EDUCATION_LEVELS.master);
+  assert.ok(EDUCATION_LEVELS.master < EDUCATION_LEVELS.doctor);
+});
+
+test('9. 城市规整（成都·武侯区·桂溪 -> 成都）与工作方式/技能识别', () => {
+  assert.equal(normalizeCityName('成都·武侯区·桂溪'), '成都');
+  assert.equal(normalizeCityName('北京市·朝阳区'), '北京');
+  assert.equal(normalizeCityName('上海-浦东新区'), '上海');
+  assert.equal(normalizeCityName('成都市'), '成都');
+
+  const modes = detectWorkModes('长期驻场外包岗位，可接受暑期实习生，支持远程办公');
+  assert.ok(modes.includes('外包'));
+  assert.ok(modes.includes('实习'));
+  assert.ok(modes.includes('远程'));
+
+  const skills = extractJobSkills({
+    title: '前端工程师',
+    tags: ['JavaScript', 'Vue3', 'MongoDB'],
+    description: '熟练掌握 React、TypeScript 与 NodeJS，无需 Java 和 Go'
+  });
+  assert.ok(skills.includes('JavaScript'));
+  assert.ok(skills.includes('Vue'));
+  assert.ok(skills.includes('React'));
+  assert.ok(skills.includes('TypeScript'));
+  assert.ok(skills.includes('Node.js'));
+  assert.equal(skills.includes('Go'), true); // 文本含 "Go" 独立词
+
+  // 确认纯 JavaScript/MongoDB 文本绝不会误抽 Java / Go
+  const noFalseSkills = extractJobSkills({
+    title: 'Web开发',
+    tags: ['JavaScript', 'MongoDB', 'CSS'],
+    description: '精通 JavaScript、CSS 与 MongoDB 数据库调优'
+  });
+  assert.equal(noFalseSkills.includes('Java'), false);
+  assert.equal(noFalseSkills.includes('Go'), false);
+
+  const normalized = normalizeJob(makeGoodJob());
+  assert.equal(normalized.city, '成都');
+  assert.equal(normalized.parseValid, true);
+  assert.deepEqual(normalized.missingFields, []);
+});
+
+// ================== 3. matcher.js 评分与规则测试 ==================
+
+test('10. validateRulesConflict 拦截全 0 权重、阈值倒挂与必需/排除冲突', () => {
+  const profile = makeBaseProfile();
+
+  // 全 0 权重报错
+  const zeroWeightRes = validateRulesConflict(
+    profile,
+    makeBaseRules({
+      weights: { position: 0, city: 0, salary: 0, skills: 0, experience: 0, education: 0 }
+    })
+  );
+  assert.equal(zeroWeightRes.valid, false);
+  assert.ok(zeroWeightRes.errors.some((e) => e.includes('权重之和不能为 0')));
+
+  // 必需技能与排除词冲突
+  const skillConflict = validateRulesConflict(
+    profile,
+    makeBaseRules({
+      required: { skills: ['Python'] },
+      exclude: { descriptionKeywords: ['python'] }
+    })
+  );
+  assert.equal(skillConflict.valid, false);
+  assert.ok(skillConflict.errors.some((e) => e.includes('Python')));
+
+  // 期望城市与排除城市冲突
+  const cityConflict = validateRulesConflict(
+    profile,
+    makeBaseRules({
+      exclude: { cities: ['成都市'] }
+    })
+  );
+  assert.equal(cityConflict.valid, false);
+  assert.ok(cityConflict.errors.some((e) => e.includes('成都')));
+
+  // 阈值倒挂
+  const thresholdInv = validateRulesConflict(
+    profile,
+    makeBaseRules({
+      thresholds: { candidateMinScore: 80, autoSendMinScore: 70, minCompleteness: 70 }
+    })
+  );
+  assert.equal(thresholdInv.valid, false);
+  assert.ok(thresholdInv.errors.some((e) => e.includes('阈值倒挂')));
+});
+
+test('11. evaluateJob 权重自动归一化与排除项最高优先级（高于高分）', () => {
+  const profile = makeBaseProfile();
+
+  // 非 100 总和的权重自动归一化，满分仍为 100
+  const customWeightRules = makeBaseRules({
+    weights: { position: 2, city: 1, salary: 1, skills: 4, experience: 1, education: 1 }
+  });
+  const goodRes = evaluateJob(makeGoodJob(), profile, customWeightRules, {});
+  assert.equal(goodRes.status, JOB_STATUS.READY);
+  assert.equal(goodRes.eligibleForAuto, true);
+  assert.equal(goodRes.totalScore, 100);
+  const sumNormW = Object.values(goodRes.dimensions).reduce((s, d) => s + d.normalizedWeight, 0);
+  assert.ok(Math.abs(sumNormW - 100) < 0.5, `归一化权重之和应为 100，实际 ${sumNormW}`);
+
+  // 排除项高于高分：即使 6 维满分 100，命中外包/排除公司仍标 EXCLUDED 且绝不自动发送
+  const outsourceJob = makeGoodJob({
+    title: 'AI算法工程师（驻场外包）',
+    description: '高薪外包驻场项目，负责大语言模型微调与 RAG 知识库问答研发，使用 Python、PyTorch。'
+  });
+  const excludedRes = evaluateJob(outsourceJob, profile, makeBaseRules(), {});
+  assert.equal(excludedRes.totalScore, 100);
+  assert.equal(excludedRes.status, JOB_STATUS.EXCLUDED);
+  assert.equal(excludedRes.eligibleForAuto, false);
+  assert.ok(excludedRes.excludeReasons.some((r) => r.includes('外包')));
+});
+
+test('12. evaluateJob 必需项缺失标 needs_confirm 不发送 & 严格缺失降完整度与双阈值', () => {
+  const profile = makeBaseProfile();
+
+  // 必需薪资但岗位为面议 -> needs_confirm，不可自动发送
+  const reqSalaryRules = makeBaseRules({ required: { salary: true, strictMissing: true } });
+  const negoRes = evaluateJob(makeGoodJob({ salaryRaw: '面议' }), profile, reqSalaryRules, {});
+  assert.equal(negoRes.status, JOB_STATUS.NEEDS_CONFIRM);
+  assert.equal(negoRes.eligibleForAuto, false);
+  assert.ok(negoRes.skipReasons.some((r) => r.includes('期望薪资')));
+
+  // 缺少职位描述 -> 完整度降至 65% (< 70%) -> 即使总分 >= 70 也标 needs_confirm 不发送
+  const missingDescJob = makeGoodJob({ description: '' });
+  const missingDescRes = evaluateJob(missingDescJob, profile, makeBaseRules(), {});
+  assert.equal(missingDescRes.completeness, 65);
+  assert.ok(missingDescRes.totalScore >= 70, `总分应 >= 70，实际 ${missingDescRes.totalScore}`);
+  assert.equal(missingDescRes.status, JOB_STATUS.NEEDS_CONFIRM);
+  assert.equal(missingDescRes.eligibleForAuto, false);
+  assert.ok(missingDescRes.missingFields.includes('description'));
+
+  // 候选区间（55 <= score < 70）-> candidate，不自动发送
+  const candidateJob = makeGoodJob({
+    title: 'AI算法工程师',
+    cityRaw: '深圳·南山区', // 城市不匹配 (-10)
+    salaryRaw: '12-16K', // 薪资不匹配
+    tags: ['Python', 'PyTorch'],
+    description: '负责公司内部机器学习算法模型搭建与Python工程化落地，日常参与特征工程与模型评估。'
+  });
+  const candRes = evaluateJob(candidateJob, profile, makeBaseRules(), {});
+  assert.ok(candRes.totalScore >= 55 && candRes.totalScore < 70, `实际得分 ${candRes.totalScore}`);
+  assert.equal(candRes.status, JOB_STATUS.CANDIDATE);
+  assert.equal(candRes.eligibleForAuto, false);
+
+  // 低分 (< 55) -> skipped
+  const lowJob = makeGoodJob({
+    title: '前台行政专员',
+    cityRaw: '哈尔滨',
+    salaryRaw: '4-6K',
+    experienceRaw: '10年以上',
+    educationRaw: '博士',
+    tags: ['办公软件'],
+    description: '负责公司日常访客接待、行政采购、会议室管理与办公资产台账维护工作。'
+  });
+  const lowRes = evaluateJob(lowJob, profile, makeBaseRules(), {});
+  assert.ok(lowRes.totalScore < 55);
+  assert.equal(lowRes.status, JOB_STATUS.SKIPPED);
+  assert.equal(lowRes.eligibleForAuto, false);
+});
+
+test('13. evaluateJob 100% 确定性复现 & sortMatchedJobs 严格排序优先级且不修改原数组', () => {
+  const profile = makeBaseProfile();
+  const rules = makeBaseRules();
+  const job = makeGoodJob();
+
+  const run1 = evaluateJob(job, profile, rules, {});
+  const run2 = evaluateJob(job, profile, rules, {});
+  assert.deepEqual(run1, run2);
+
+  const mockItems = [
+    { jobKey: 'a', eligibleForAuto: false, totalScore: 95, completeness: 100, cardIndex: 0 },
+    { jobKey: 'b', eligibleForAuto: true, totalScore: 80, completeness: 100, cardIndex: 2 },
+    { jobKey: 'c', eligibleForAuto: true, totalScore: 90, completeness: 80, cardIndex: 3 },
+    { jobKey: 'd', eligibleForAuto: true, totalScore: 90, completeness: 100, cardIndex: 5 },
+    { jobKey: 'e', eligibleForAuto: true, totalScore: 90, completeness: 100, cardIndex: 1 }
+  ];
+  const snapshot = mockItems.map((x) => x.jobKey);
+  const sorted = sortMatchedJobs(mockItems);
+
+  // 原数组不被修改
+  assert.deepEqual(mockItems.map((x) => x.jobKey), snapshot);
+  // 排序优先级：eligibleForAuto -> totalScore -> completeness -> cardIndex
+  assert.deepEqual(
+    sorted.map((x) => x.jobKey),
+    ['e', 'd', 'c', 'b', 'a']
+  );
+});
+
+// ================== 4. deduplicator.js 去重与碰撞测试 ==================
+
+test('14. buildJobIdentity 严格按 URL ID > DOM ID > 归一化指纹 生成主键', () => {
+  const byUrl = buildJobIdentity({
+    url: 'https://www.zhipin.com/job_detail/URL_999.html?lid=xxx',
+    domJobId: 'DOM_888',
+    title: 'AI算法工程师',
+    company: '星辰科技'
+  });
+  assert.equal(byUrl.source, 'url');
+  assert.equal(byUrl.jobKey, 'job:URL_999');
+
+  const byDom = buildJobIdentity({
+    url: '',
+    domJobId: 'DOM_888',
+    title: 'AI算法工程师',
+    company: '星辰科技'
+  });
+  assert.equal(byDom.source, 'dom');
+  assert.equal(byDom.jobKey, 'job:DOM_888');
+
+  const byFp = buildJobIdentity({
+    title: 'AI算法工程师',
+    company: '星辰科技',
+    cityRaw: '成都·武侯区',
+    salaryRaw: '25-40K'
+  });
+  assert.equal(byFp.source, 'fingerprint');
+  assert.ok(byFp.jobKey.startsWith('fp:'));
+  assert.equal(byFp.fingerprint.length, 8);
+});
+
+test('15. checkDeduplication 跨页去重、不同职位指纹碰撞标 collision 与全部阻断态校验', () => {
+  const jobPage1 = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/JOB_A01.html',
+    domJobId: 'JOB_A01'
+  });
+  const id1 = buildJobIdentity(jobPage1);
+
+  // A. 所有阻断态均阻断重发（sending/sent/replied/interview/rejected/unknown_result/external_processed）
+  for (const status of BLOCKING_RECORD_STATUSES) {
+    const recordsMap = {
+      [id1.jobKey]: {
+        jobKey: id1.jobKey,
+        urlJobId: 'JOB_A01',
+        fingerprint: id1.fingerprint,
+        title: jobPage1.title,
+        company: jobPage1.company,
+        status
+      }
+    };
+    const res = checkDeduplication(jobPage1, recordsMap);
+    assert.equal(res.blocked, true, `状态 ${status} 必须阻断重发`);
+    assert.equal(res.collision, false);
+  }
+
+  // failed 状态不阻断重发
+  const failedMap = {
+    [id1.jobKey]: {
+      jobKey: id1.jobKey,
+      urlJobId: 'JOB_A01',
+      fingerprint: id1.fingerprint,
+      title: jobPage1.title,
+      company: jobPage1.company,
+      status: JOB_STATUS.FAILED
+    }
+  };
+  assert.equal(checkDeduplication(jobPage1, failedMap).blocked, false);
+
+  // B. 跨页去重：页面2仅带 DOM ID 或无 ID 但同指纹，命中页面1已发台账
+  const sentMap = {
+    [id1.jobKey]: {
+      jobKey: id1.jobKey,
+      urlJobId: 'JOB_A01',
+      fingerprint: id1.fingerprint,
+      title: jobPage1.title,
+      company: jobPage1.company,
+      status: JOB_STATUS.SENT
+    }
+  };
+  const sameJobNoUrl = { ...jobPage1, url: '', domJobId: '' };
+  const crossPageRes = checkDeduplication(sameJobNoUrl, sentMap);
+  assert.equal(crossPageRes.blocked, true);
+  assert.equal(crossPageRes.collision, false);
+
+  // C. 不同职位指纹碰撞标 collision: true（显式 ID 不同但组合指纹一致）
+  const distinctIdSameFpJob = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/JOB_B99.html',
+    domJobId: 'JOB_B99'
+  });
+  const collisionRes1 = checkDeduplication(distinctIdSameFpJob, sentMap);
+  assert.equal(collisionRes1.blocked, true);
+  assert.equal(collisionRes1.collision, true);
+
+  // D. 哈希碰撞测试：无显式 ID 的新职位与台账同 fp key 但公司/职位名不同 -> collision: true
+  const noIdJob = {
+    title: '后端开发工程师',
+    company: '银河互动',
+    cityRaw: '北京',
+    salaryRaw: '20-30K'
+  };
+  const noIdIdentity = buildJobIdentity(noIdJob);
+  const hashCollisionMap = {
+    [noIdIdentity.jobKey]: {
+      jobKey: noIdIdentity.jobKey,
+      fingerprint: noIdIdentity.fingerprint,
+      title: '完全不同的岗位名称',
+      company: '完全不同的公司名称',
+      status: JOB_STATUS.SENT
+    }
+  };
+  const collisionRes2 = checkDeduplication(noIdJob, hashCollisionMap);
+  assert.equal(collisionRes2.blocked, true);
+  assert.equal(collisionRes2.collision, true);
+
+  // E. 在 evaluateJob 中碰撞应标为 needs_confirm 且不自动发送
+  const evalCollision = evaluateJob(distinctIdSameFpJob, makeBaseProfile(), makeBaseRules(), sentMap);
+  assert.equal(evalCollision.status, JOB_STATUS.NEEDS_CONFIRM);
+  assert.equal(evalCollision.eligibleForAuto, false);
+});
+
+// ================== 5. stats.js 统计与回复率测试 ==================
+
+test('16. computeStats 回复率严格 0~100%、面试计入回复、异常态不计分母、7天趋势日期严格对齐', () => {
+  const now = new Date(2026, 4, 15, 14, 30, 0).getTime(); // 2026-05-15 14:30:00 本地时间
+  const dayMs = 86400000;
+  const twoDaysAgo = now - 2 * dayMs;
+  const fiveDaysAgo = now - 5 * dayMs;
+  const tenDaysAgo = now - 10 * dayMs;
+
+  const recordsMap = {
+    // 1. 2天前发送，今天 HR 回复（跨天回复）
+    r1: { status: JOB_STATUS.REPLIED, sentAt: twoDaysAgo, repliedAt: now },
+    // 2. 5天前发送，今天约面试（面试应计入回复率与面试率）
+    r2: { status: JOB_STATUS.INTERVIEW, sentAt: fiveDaysAgo, repliedAt: now, interviewAt: now },
+    // 3. 今天发送，尚未回复
+    r3: { status: JOB_STATUS.SENT, sentAt: now },
+    // 4. 10天前发送，已拒绝（计入有效已沟通分母，不进入近7天趋势）
+    r4: { status: JOB_STATUS.REJECTED, sentAt: tenDaysAgo },
+    // 以下 4 条均不得计入有效已沟通分母：
+    r5: { status: JOB_STATUS.SENDING, createdAt: now },
+    r6: { status: JOB_STATUS.FAILED, createdAt: now },
+    r7: { status: JOB_STATUS.UNKNOWN_RESULT, createdAt: now },
+    r8: { status: JOB_STATUS.EXTERNAL_PROCESSED, createdAt: now }
+  };
+
+  const stats = computeStats(recordsMap, { dailyLimit: 300 }, now);
+
+  // 今日：沟通 1，回复 2（跨天），面试 1；剩余额度 299
+  assert.equal(stats.today.date, '2026-05-15');
+  assert.equal(stats.today.greetedCount, 1);
+  assert.equal(stats.today.repliedCount, 2);
+  assert.equal(stats.today.interviewCount, 1);
+  assert.equal(stats.today.remainingQuota, 299);
+
+  // 累计：分母 = 4 (r1,r2,r3,r4)，分子回复 = 2 (r1,r2)，面试 = 1 (r2)
+  assert.equal(stats.allTime.totalGreeted, 4);
+  assert.equal(stats.allTime.repliedCount, 2);
+  assert.equal(stats.allTime.interviewCount, 1);
+  assert.equal(stats.allTime.rejectedCount, 1);
+  assert.equal(stats.allTime.responseRate, 50.0);
+  assert.equal(stats.allTime.interviewRate, 25.0);
+  assert.equal(stats.allTime.unknownCount, 1);
+  assert.equal(stats.allTime.failedCount, 1);
+  assert.equal(stats.allTime.externalCount, 1);
+  assert.ok(stats.allTime.responseRate >= 0 && stats.allTime.responseRate <= 100);
+
+  // 近 7 天趋势桶严格对齐 2026-05-09 ~ 2026-05-15
+  assert.equal(stats.trend7Days.length, 7);
+  assert.equal(stats.trend7Days[0].date, '2026-05-09');
+  assert.equal(stats.trend7Days[6].date, '2026-05-15');
+  assert.equal(stats.trend7Days[6].label, '05-15');
+
+  const bucketByDate = Object.fromEntries(stats.trend7Days.map((b) => [b.date, b]));
+  assert.equal(bucketByDate[formatLocalDate(fiveDaysAgo)].greeted, 1);
+  assert.equal(bucketByDate[formatLocalDate(twoDaysAgo)].greeted, 1);
+  assert.equal(bucketByDate['2026-05-15'].greeted, 1);
+  assert.equal(bucketByDate['2026-05-15'].replied, 2);
+});
+
+// ================== 6. storage.js 硬限制、备份对称与日志清理测试 ==================
+
+test('17. storage.js 强制钳位硬限制（每日上限<=300、随机间隔>=20s、未确认禁开总开关）', async () => {
+  const storage = createStorageAdapter(createMemoryStorageArea());
+
+  // 尝试突破每日上限和最小间隔，且未完成两项确认试图开启总开关
+  const clamped = await storage.saveExecConfig({
+    dailyLimit: 9999,
+    minIntervalSec: 5,
+    maxIntervalSec: 12.34,
+    masterEnabled: true,
+    riskAcknowledged: true,
+    bossGreetingConfirmed: false
+  });
+  assert.equal(clamped.dailyLimit, HARD_LIMITS.MAX_DAILY_LIMIT); // 300
+  assert.equal(clamped.minIntervalSec, HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC); // 20
+  assert.equal(clamped.maxIntervalSec, HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC); // 20
+  assert.equal(clamped.masterEnabled, false);
+
+  // 反向间隔自动校正 + 下限钳位为 1
+  const ordered = await storage.saveExecConfig({
+    dailyLimit: 0,
+    minIntervalSec: 80.56,
+    maxIntervalSec: 40.12,
+    masterEnabled: true,
+    riskAcknowledged: true,
+    bossGreetingConfirmed: true
+  });
+  assert.equal(ordered.dailyLimit, 1);
+  assert.equal(ordered.minIntervalSec, 40.1);
+  assert.equal(ordered.maxIntervalSec, 80.6);
+  assert.equal(ordered.masterEnabled, true);
+});
+
+test('18. storage.js 导出导入全对称（导入后强制关闭总开关）& 清理过期日志绝不动去重台账', async () => {
+  const storage1 = createStorageAdapter(createMemoryStorageArea());
+  await storage1.saveProfile(makeBaseProfile({ notes: '期望技术氛围好' }));
+  await storage1.saveRules(makeBaseRules({ exclude: { companyKeywords: ['某外包公司'] } }));
+  await storage1.saveExecConfig({
+    dailyLimit: 120,
+    minIntervalSec: 45.5,
+    maxIntervalSec: 75.5,
+    riskAcknowledged: true,
+    bossGreetingConfirmed: true,
+    masterEnabled: true
+  });
+  await storage1.saveRecordsMap({
+    'job:keep_me': {
+      jobKey: 'job:keep_me',
+      title: 'AI算法工程师',
+      company: '星辰科技',
+      status: JOB_STATUS.SENT,
+      sentAt: Date.now() - 60 * 86400000 // 60 天前的历史沟通记录
+    }
+  });
+  const now = Date.now();
+  await storage1.saveLogs([
+    { id: 'old_log', timestamp: now - 30 * 86400000, event: 'old' },
+    { id: 'fresh_log', timestamp: now - 1000, event: 'fresh' }
+  ]);
+  await storage1.saveOnboarding({ completed: true, completedAt: now });
+
+  // 清理 14 天过期日志：仅删 old_log，60 天前的台账 job:keep_me 必须完好无损
+  const keptLogs = await storage1.pruneExpiredLogs(14);
+  assert.equal(keptLogs.length, 1);
+  assert.equal(keptLogs[0].id, 'fresh_log');
+  const recordsAfterPrune = await storage1.getRecordsMap();
+  assert.ok(recordsAfterPrune['job:keep_me'], '清理日志绝对不能删除去重台账');
+
+  // 导出再导入到全新存储实例
+  const bundle = await storage1.exportAll();
+  assert.equal(bundle.schema, 'boss-job-assistant-backup');
+  assert.equal(bundle.version, APP_VERSION);
+
+  const storage2 = createStorageAdapter(createMemoryStorageArea());
+  const importRes = await storage2.importAll(bundle);
+  assert.equal(importRes.recordsCount, 1);
+  assert.equal(importRes.logsCount, 1);
+
+  const restoredProfile = await storage2.getProfile();
+  const restoredRules = await storage2.getRules();
+  const restoredCfg = await storage2.getExecConfig();
+  const restoredRecords = await storage2.getRecordsMap();
+
+  assert.deepEqual(restoredProfile.targetPositions, ['AI算法工程师', '大模型工程师']);
+  assert.deepEqual(restoredRules.exclude.companyKeywords, ['某外包公司']);
+  assert.equal(restoredCfg.dailyLimit, 120);
+  assert.equal(restoredCfg.minIntervalSec, 45.5);
+  assert.equal(restoredCfg.masterEnabled, false, '导入备份后必须强制关闭总开关');
+  assert.equal(restoredRecords['job:keep_me'].status, JOB_STATUS.SENT);
+
+  // 非法导入必须抛错，绝不假报成功
+  await assert.rejects(() => storage2.importAll({ invalid: true }), /备份文件格式无效/);
+  await assert.rejects(() => storage2.importAll({ data: { records: [] } }), /records 必须为对象映射/);
+});
+
+// ================== 7. service-worker.js 后台协调器测试 ==================
+
+test('19. service-worker 启动恢复将遗留 sending 转为 unknown_result & 侧边栏断开秒停会话', async () => {
+  const storage = createStorageAdapter(createMemoryStorageArea());
+  const broadcasts = [];
+  let now = 1_700_000_000_000;
+
+  await storage.saveRecordsMap({
+    'job:stale_1': {
+      jobKey: 'job:stale_1',
+      title: '大模型工程师',
+      company: '未来智能',
+      status: JOB_STATUS.SENDING,
+      createdAt: now - 30_000,
+      updatedAt: now - 30_000
+    }
+  });
+
+  const controller = createBackgroundController({
+    storage,
+    broadcastToBossTabs: async (type, payload) => broadcasts.push({ type, payload }),
+    nowFn: () => now
+  });
+
+  // 1. 启动恢复将遗留 sending -> unknown_result
+  const recovery = await controller.recoverOnStartup(true);
+  assert.equal(recovery.recoveredCount, 1);
+  const recs = await storage.getRecordsMap();
+  assert.equal(recs['job:stale_1'].status, JOB_STATUS.UNKNOWN_RESULT);
+
+  // 2. 启用前提条件并模拟侧边栏连接
+  await controller.handleMessage(createMessage(MSG.SAVE_PROFILE, makeBaseProfile()));
+  await controller.handleMessage(
+    createMessage(MSG.UPDATE_ONBOARDING, { riskAcknowledged: true, bossGreetingConfirmed: true })
+  );
+  await controller.handleMessage(createMessage(MSG.SAVE_EXEC_CONFIG, { masterEnabled: true }));
+
+  let disconnectCb = null;
+  const fakePort = {
+    onMessage: { addListener: () => {} },
+    onDisconnect: { addListener: (cb) => (disconnectCb = cb) },
+    postMessage: () => {}
+  };
+  controller.registerSidePanelPort(fakePort);
+
+  // 3. 申请全局单会话锁成功，第二会话被拒
+  const lock1 = await controller.handleMessage(
+    createMessage(MSG.ACQUIRE_SESSION_LOCK, { sessionId: 'sess_A', tabId: 101 })
+  );
+  assert.equal(lock1.ok, true);
+
+  const lock2 = await controller.handleMessage(
+    createMessage(MSG.ACQUIRE_SESSION_LOCK, { sessionId: 'sess_B', tabId: 102 })
+  );
+  assert.equal(lock2.ok, false);
+  assert.ok(lock2.error.includes('单会话'));
+
+  // 4. 侧边栏断开 -> 广播 EVT_SIDEPANEL_STATE { open: false } 并自动清理会话锁
+  await disconnectCb();
+  assert.ok(
+    broadcasts.some((b) => b.type === MSG.EVT_SIDEPANEL_STATE && b.payload.open === false),
+    '侧边栏关闭必须立即广播 open: false'
+  );
+  assert.equal(await storage.getSession(), null);
+});
+
+test('20. service-worker SYNC_CHAT_REPLIES 只读同步升级 sent->replied 并更新回复率', async () => {
+  const storage = createStorageAdapter(createMemoryStorageArea());
+  const now = Date.now();
+  const controller = createBackgroundController({ storage, nowFn: () => now });
+
+  await controller.handleMessage(
+    createMessage(MSG.UPSERT_RECORD, {
+      jobKey: 'job:chat_1',
+      urlJobId: 'chat_1',
+      title: 'AI算法工程师',
+      company: '星辰智算科技',
+      status: JOB_STATUS.SENT
+    })
+  );
+  await controller.handleMessage(
+    createMessage(MSG.UPSERT_RECORD, {
+      jobKey: 'job:chat_2',
+      urlJobId: 'chat_2',
+      title: '大模型应用开发',
+      company: '云海数科',
+      status: JOB_STATUS.SENT
+    })
+  );
+
+  // 同步聊天页只读扫描结果：仅星辰智算有 HR 回复
+  const syncRes = await controller.handleMessage(
+    createMessage(MSG.SYNC_CHAT_REPLIES, {
+      items: [
+        { company: '星辰智算科技', title: 'AI算法工程师', hasHrReply: true },
+        { company: '云海数科', title: '大模型应用开发', hasHrReply: false }
+      ]
+    })
+  );
+  assert.equal(syncRes.ok, true);
+  assert.equal(syncRes.data.updatedCount, 1);
+  assert.equal(syncRes.data.stats.allTime.totalGreeted, 2);
+  assert.equal(syncRes.data.stats.allTime.repliedCount, 1);
+  assert.equal(syncRes.data.stats.allTime.responseRate, 50.0);
+
+  // CLEAR_RECORDS 未传 confirmed: true 必须被拒；CLEAR_LOGS 不影响 RECORDS
+  const denyClear = await controller.handleMessage(createMessage(MSG.CLEAR_RECORDS, {}));
+  assert.equal(denyClear.ok, false);
+  await controller.handleMessage(createMessage(MSG.CLEAR_LOGS, {}));
+  const afterClearLogs = await storage.getRecordsMap();
+  assert.equal(Object.keys(afterClearLogs).length, 2);
+});
+
+// ================== 8. page-adapter.js 关键校验测试 ==================
+
+test('21. verifyDetailMatchesCard 防串岗校验（通过与多维不一致阻断）', () => {
+  const card = {
+    jobId: 'J100',
+    title: 'AI算法工程师',
+    company: '星辰智算科技有限公司',
+    salaryRaw: '25-40K·15薪'
+  };
+
+  assert.equal(
+    verifyDetailMatchesCard(card, {
+      jobId: 'J100',
+      title: 'AI算法工程师',
+      company: '星辰智算科技',
+      salaryRaw: '25-40K'
+    }).matched,
+    true
+  );
+
+  // 职位名不一致 -> 串岗阻断
+  const titleMismatch = verifyDetailMatchesCard(card, {
+    jobId: '',
+    title: '前端开发工程师',
+    company: '星辰智算科技',
+    salaryRaw: '25-40K'
+  });
+  assert.equal(titleMismatch.matched, false);
+
+  // jobId 不一致 -> 串岗阻断
+  const idMismatch = verifyDetailMatchesCard(card, {
+    jobId: 'J999',
+    title: 'AI算法工程师',
+    company: '星辰智算科技',
+    salaryRaw: '25-40K'
+  });
+  assert.equal(idMismatch.matched, false);
+
+  // 薪资区间不一致 -> 串岗阻断
+  const salaryMismatch = verifyDetailMatchesCard(card, {
+    jobId: 'J100',
+    title: 'AI算法工程师',
+    company: '星辰智算科技',
+    salaryRaw: '10-15K'
+  });
+  assert.equal(salaryMismatch.matched, false);
+});
+
+// ================== 9. 轻量级 Mock DOM 工厂（零第三方依赖） ==================
+
+class MiniElement {
+  constructor(tagName, { classes = [], attrs = {}, text = '', children = [], onClick = null } = {}) {
+    this.tagName = tagName.toUpperCase();
+    this._classes = new Set(classes);
+    this._attrs = { ...attrs };
+    this._text = text;
+    this.children = [];
+    this.parentElement = null;
+    this.style = {};
+    this.hidden = false;
+    this.isConnected = true;
+    this.disabled = false;
+    this._onClick = onClick;
+    this.classList = {
+      contains: (c) => this._classes.has(c),
+      add: (...cs) => cs.forEach((c) => this._classes.add(c)),
+      remove: (...cs) => cs.forEach((c) => this._classes.delete(c))
+    };
+    for (const child of children) this.appendChild(child);
+  }
+
+  get className() {
+    return Array.from(this._classes).join(' ');
+  }
+
+  get textContent() {
+    if (this.children.length === 0) return this._text;
+    return [this._text, ...this.children.map((c) => c.textContent)].filter(Boolean).join(' ');
+  }
+
+  set textContent(v) {
+    this._text = String(v ?? '');
+    this.children = [];
+  }
+
+  get href() {
+    return this._attrs.href || '';
+  }
+
+  appendChild(child) {
+    child.parentElement = this;
+    this.children.push(child);
+    return child;
+  }
+
+  getAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this._attrs, name) ? this._attrs[name] : null;
+  }
+
+  setAttribute(name, val) {
+    this._attrs[name] = String(val);
+  }
+
+  contains(node) {
+    if (node === this) return true;
+    return this.children.some((c) => c.contains(node));
+  }
+
+  getBoundingClientRect() {
+    return this.hidden || this.style.display === 'none'
+      ? { width: 0, height: 0 }
+      : { width: 120, height: 40 };
+  }
+
+  click() {
+    if (this._onClick) this._onClick(this);
+  }
+
+  matchesSimple(part) {
+    const trimmed = part.trim();
+    if (!trimmed) return false;
+    if (trimmed === '*') return true;
+
+    // 属性选择器 [attr="val"] / [attr*="val"] / [attr]
+    let rest = trimmed;
+    const attrRegex = /\[([^\]=*]+)(?:(\*)?="([^"]*)")?\]/g;
+    let m;
+    while ((m = attrRegex.exec(trimmed)) !== null) {
+      const [, attrName, isContains, expected] = m;
+      const actual = attrName === 'class' ? this.className : this.getAttribute(attrName);
+      if (actual === null || actual === undefined) return false;
+      if (expected !== undefined) {
+        if (isContains) {
+          if (!String(actual).includes(expected)) return false;
+        } else if (String(actual) !== expected) {
+          return false;
+        }
+      }
+      rest = rest.replace(m[0], '');
+    }
+
+    // 标签 + 类名（如 a.btn-startchat、.message-item.item-friend）
+    const classParts = rest.split('.');
+    const tagPart = classParts[0].trim();
+    const requiredClasses = classParts.slice(1).filter(Boolean);
+
+    if (tagPart && tagPart !== '*' && this.tagName !== tagPart.toUpperCase()) {
+      return false;
+    }
+    for (const cls of requiredClasses) {
+      if (!this._classes.has(cls)) return false;
+    }
+    return true;
+  }
+
+  _walkAll(out = []) {
+    for (const child of this.children) {
+      out.push(child);
+      child._walkAll(out);
+    }
+    return out;
+  }
+
+  _matchesSelector(selector) {
+    // 支持逗号分隔多选择器与空格后代 / > 直接子元素
+    return selector.split(',').some((single) => {
+      const tokens = single.trim().replace(/\s*>\s*/g, ' > ').split(/\s+/).filter(Boolean);
+      if (tokens.length === 0) return false;
+      return this._matchTokensBackwards(tokens, tokens.length - 1);
+    });
+  }
+
+  _matchTokensBackwards(tokens, idx) {
+    if (!this.matchesSimple(tokens[idx])) return false;
+    if (idx === 0) return true;
+    if (tokens[idx - 1] === '>') {
+      return Boolean(this.parentElement && this.parentElement._matchTokensBackwards(tokens, idx - 2));
+    }
+    let cur = this.parentElement;
+    while (cur) {
+      if (cur._matchTokensBackwards(tokens, idx - 1)) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  querySelectorAll(selector) {
+    return this._walkAll().filter((el) => el._matchesSelector(selector));
+  }
+
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] || null;
+  }
+}
+
+function createMiniDocument({ url = 'https://www.zhipin.com/web/geek/job', bodyChildren = [], loggedIn = true } = {}) {
+  const htmlEl = new MiniElement('html');
+  const body = new MiniElement('body', {
+    attrs: { 'data-logged-in': loggedIn ? 'true' : 'false' },
+    children: bodyChildren
+  });
+  htmlEl.appendChild(body);
+  const win = {
+    location: { href: url },
+    getComputedStyle: (el) => ({
+      display: el.style?.display || 'block',
+      visibility: el.style?.visibility || 'visible',
+      opacity: el.style?.opacity ?? '1',
+      overflowY: el.style?.overflowY || 'visible'
+    })
+  };
+  const doc = {
+    documentElement: htmlEl,
+    body,
+    defaultView: win,
+    location: { href: url },
+    visibilityState: 'visible',
+    querySelectorAll: (sel) => htmlEl.querySelectorAll(sel),
+    querySelector: (sel) => htmlEl.querySelector(sel)
+  };
+  return { doc, win };
+}
+
+test('22. page-adapter.js 轻量假 DOM：页面识别、危险按钮拦截、确认弹窗唯一「留在此页」、聊天页只读扫描', () => {
+  // A. 详情操作区含「投递简历」危险按钮 -> forbidden
+  const forbiddenDetail = new MiniElement('div', {
+    classes: ['job-detail-box'],
+    children: [
+      new MiniElement('div', {
+        classes: ['job-detail-op'],
+        children: [
+          new MiniElement('button', { classes: ['btn-collect'], text: '收藏' }),
+          new MiniElement('a', { classes: ['btn-startchat'], text: '投递简历' })
+        ]
+      })
+    ]
+  });
+  const env1 = createMiniDocument({
+    url: 'https://www.zhipin.com/job_detail/abc123.html',
+    bodyChildren: [forbiddenDetail]
+  });
+  assert.equal(detectPage(env1.doc, env1.win).pageType, PAGE_TYPES.JOB_DETAIL);
+  assert.equal(inspectActionButton(env1.doc, env1.win).status, 'forbidden');
+
+  const envSearch = createMiniDocument({
+    url: 'https://www.zhipin.com/web/geek/job',
+    bodyChildren: [new MiniElement('div', { classes: ['job-card-box'], text: 'AI算法工程师' })]
+  });
+  assert.equal(detectPage(envSearch.doc, envSearch.win).pageType, PAGE_TYPES.JOB_SEARCH);
+
+  // B. 存在两个「立即沟通」按钮 -> ambiguous
+  const dupBtnDetail = new MiniElement('div', {
+    classes: ['job-detail-box'],
+    children: [
+      new MiniElement('div', {
+        classes: ['job-detail-op'],
+        children: [
+          new MiniElement('a', { classes: ['op-btn-chat'], text: '立即沟通' }),
+          new MiniElement('a', { classes: ['btn-startchat'], text: '立即沟通' })
+        ]
+      })
+    ]
+  });
+  const env2 = createMiniDocument({ bodyChildren: [dupBtnDetail] });
+  assert.equal(inspectActionButton(env2.doc, env2.win).status, 'ambiguous');
+
+  // C. 实测确认弹窗「已向BOSS发送消息」唯一定位「留在此页」，不误认「继续沟通」
+  const stayBtn = new MiniElement('button', { classes: ['cancel-btn'], text: '留在此页' });
+  const continueBtn = new MiniElement('button', { classes: ['btn-sure'], text: '继续沟通' });
+  const successModal = new MiniElement('div', {
+    classes: ['greet-boss-dialog'],
+    children: [
+      new MiniElement('div', { text: '已向BOSS发送消息' }),
+      stayBtn,
+      continueBtn
+    ]
+  });
+  const env3 = createMiniDocument({ bodyChildren: [successModal] });
+  const foundModal = findGreetSuccessModal(env3.doc, env3.win);
+  assert.equal(foundModal.found, true);
+  assert.equal(foundModal.stayButton, stayBtn);
+  // 确认弹窗不被误判为未知风控弹窗
+  assert.equal(detectRiskOrBlocker(env3.doc, env3.win).blocked, false);
+
+  // D. 滑块验证码组件立即被 detectRiskOrBlocker 检出
+  const captchaModal = new MiniElement('div', {
+    classes: ['verify-slider-wrap'],
+    text: '请拖动滑块完成安全验证'
+  });
+  const env4 = createMiniDocument({ bodyChildren: [captchaModal] });
+  const risk = detectRiskOrBlocker(env4.doc, env4.win);
+  assert.equal(risk.blocked, true);
+  assert.equal(risk.kind, 'risk_control');
+
+  // E. 聊天页只读扫描 HR 回复（不读正文，仅提取公司/岗位/是否回复）
+  const chatDom = createMiniDocument({
+    url: 'https://www.zhipin.com/web/geek/chat',
+    bodyChildren: [
+      new MiniElement('div', {
+        classes: ['user-list'],
+        children: [
+          new MiniElement('div', {
+            classes: ['geek-item'],
+            attrs: {
+              'data-company': '星辰智算科技',
+              'data-title': 'AI算法工程师',
+              'data-has-hr-reply': 'true'
+            },
+            children: [new MiniElement('span', { classes: ['notice-badge'], text: '1' })]
+          }),
+          new MiniElement('div', {
+            classes: ['geek-item'],
+            attrs: {
+              'data-company': '云海数科',
+              'data-title': '大模型应用开发'
+            }
+          })
+        ]
+      }),
+      new MiniElement('div', {
+        classes: ['chat-header'],
+        children: [
+          new MiniElement('span', { classes: ['company-name'], text: '星辰智算科技' }),
+          new MiniElement('span', { classes: ['position-name'], text: 'AI算法工程师' })
+        ]
+      }),
+      new MiniElement('div', { classes: ['message-item', 'item-friend'], text: '你好，方便发份简历吗' })
+    ]
+  });
+  assert.equal(detectPage(chatDom.doc, chatDom.win).pageType, PAGE_TYPES.CHAT);
+  const replies = scanChatRepliesReadOnly(chatDom.doc, chatDom.win);
+  const starItem = replies.find((r) => r.company === '星辰智算科技');
+  const cloudItem = replies.find((r) => r.company === '云海数科');
+  assert.equal(starItem?.hasHrReply, true);
+  assert.equal(cloudItem?.hasHrReply, false);
+  // 确认不泄露聊天正文属性
+  assert.equal('message' in starItem, false);
+  assert.equal('text' in starItem, false);
+});
+
+// ================== 10. executor.js 端到端闭环与全场景熔断测试 ==================
+
+/**
+ * 构建带真实 BackgroundController + 内存存储 + 可控模拟页面的完整测试夹具
+ */
+async function createExecutorTestHarness({
+  batches = [],
+  profileOverrides = {},
+  rulesOverrides = {},
+  execConfigOverrides = {},
+  behavior = {}
+} = {}) {
+  const storage = createStorageAdapter(createMemoryStorageArea());
+  const controller = createBackgroundController({ storage });
+
+  // 预置已确认求职条件、匹配规则、已完成确认与总开关开启
+  await controller.handleMessage(createMessage(MSG.SAVE_PROFILE, makeBaseProfile(profileOverrides)));
+  if (Object.keys(rulesOverrides).length > 0) {
+    await controller.handleMessage(createMessage(MSG.SAVE_RULES, makeBaseRules(rulesOverrides)));
+  }
+  await controller.handleMessage(
+    createMessage(MSG.UPDATE_ONBOARDING, { riskAcknowledged: true, bossGreetingConfirmed: true })
+  );
+  await controller.handleMessage(
+    createMessage(MSG.SAVE_EXEC_CONFIG, {
+      masterEnabled: true,
+      dailyLimit: 300,
+      minIntervalSec: 40,
+      maxIntervalSec: 80,
+      ...execConfigOverrides
+    })
+  );
+
+  // 模拟侧边栏生命周期连接
+  let disconnectPortCb = null;
+  const fakePort = {
+    onMessage: { addListener: () => {} },
+    onDisconnect: { addListener: (cb) => (disconnectPortCb = cb) },
+    postMessage: () => {}
+  };
+  controller.registerSidePanelPort(fakePort);
+
+  // 模拟页面状态机
+  const eventTimeline = [];
+  const snapshots = [];
+  let loadedBatchIndex = 0;
+  let visibleJobs = batches[0] ? [...batches[0]] : [];
+  let selectedJob = visibleJobs[0] || null;
+  let greetModalVisible = false;
+  let docVisible = true;
+  let currentUrl = 'https://www.zhipin.com/web/geek/job';
+  let activeRisk = null;
+  let greetClickCount = 0;
+  let stayClickCount = 0;
+  let continueClickCount = 0;
+  let forbiddenClickCount = 0;
+
+  const stayButton = {
+    click() {
+      stayClickCount += 1;
+      eventTimeline.push('click:stay');
+      if (!behavior.keepModalOpenAfterStay) {
+        greetModalVisible = false;
+      }
+    }
+  };
+
+  const buildCardRecord = (job, idx) => ({
+    cardIndex: idx,
+    jobId: job.domJobId || job.jobId || '',
+    urlJobId: job.domJobId || '',
+    domJobId: job.domJobId || job.jobId || '',
+    title: job.title,
+    company: job.company,
+    salaryRaw: job.salaryRaw,
+    cityRaw: job.cityRaw,
+    experienceRaw: job.experienceRaw,
+    educationRaw: job.educationRaw,
+    tags: job.tags || [],
+    url: job.url || '',
+    alreadyCommunicated: Boolean(job.alreadyCommunicated),
+    element: {
+      click() {
+        eventTimeline.push(`click:card:${job.domJobId || job.title}`);
+        if (behavior.mismatchDetail) {
+          selectedJob = behavior.mismatchDetail;
+        } else {
+          selectedJob = job;
+        }
+      }
+    }
+  });
+
+  const adapter = {
+    detectPage: () => ({
+      pageType: PAGE_TYPES.JOB_SEARCH,
+      loggedIn: true,
+      supported: true,
+      canAutoExec: true,
+      url: currentUrl,
+      host: 'www.zhipin.com',
+      reason: ''
+    }),
+    detectRiskOrBlocker: () => {
+      if (activeRisk) return activeRisk;
+      return { blocked: false, kind: null, message: '' };
+    },
+    scanJobCards: () => visibleJobs.map((j, idx) => buildCardRecord(j, idx)),
+    readRightDetail: () => {
+      if (!selectedJob) return null;
+      return {
+        jobId: selectedJob.domJobId || selectedJob.jobId || '',
+        title: selectedJob.title,
+        company: selectedJob.company,
+        salaryRaw: selectedJob.salaryRaw,
+        cityRaw: selectedJob.cityRaw,
+        experienceRaw: selectedJob.experienceRaw,
+        educationRaw: selectedJob.educationRaw,
+        tags: selectedJob.tags || [],
+        description: selectedJob.description || '',
+        url: selectedJob.url || '',
+        alreadyCommunicated: Boolean(selectedJob.alreadyCommunicated)
+      };
+    },
+    verifyDetailMatchesCard,
+    inspectActionButton: () => {
+      if (!selectedJob) {
+        return { status: 'missing', element: null, text: '', reason: '无详情' };
+      }
+      if (selectedJob.alreadyCommunicated) {
+        return { status: 'already_communicated', element: null, text: '继续沟通', reason: '已沟通' };
+      }
+      if (selectedJob.actionType === 'forbidden') {
+        return {
+          status: 'forbidden',
+          element: {
+            click() {
+              forbiddenClickCount += 1;
+            }
+          },
+          text: '投递简历',
+          reason: '详情操作区命中禁止触发的危险语义「投递简历」'
+        };
+      }
+      if (selectedJob.actionType === 'ambiguous') {
+        return {
+          status: 'ambiguous',
+          element: null,
+          text: '立即沟通 / 立即沟通',
+          reason: '存在多个候选沟通按钮'
+        };
+      }
+      return {
+        status: 'ready',
+        text: '立即沟通',
+        reason: '',
+        element: {
+          click() {
+            greetClickCount += 1;
+            eventTimeline.push(`click:greet:${selectedJob.domJobId}`);
+            if (behavior.triggerRiskOnGreet) {
+              activeRisk = behavior.triggerRiskOnGreet;
+              return;
+            }
+            if (!behavior.suppressConfirmModal) {
+              greetModalVisible = true;
+              eventTimeline.push(`modal:已向BOSS发送消息:${selectedJob.domJobId}`);
+            }
+          }
+        }
+      };
+    },
+    findGreetSuccessModal: () => {
+      if (!greetModalVisible) {
+        return { found: false, modalElement: null, stayButton: null, ambiguousStayButton: false };
+      }
+      return {
+        found: true,
+        modalElement: { textContent: '已向BOSS发送消息' },
+        stayButton,
+        ambiguousStayButton: false
+      };
+    },
+    scrollJobListDown: () => {
+      eventTimeline.push('scroll');
+      if (loadedBatchIndex + 1 < batches.length) {
+        loadedBatchIndex += 1;
+        visibleJobs = [...visibleJobs, ...batches[loadedBatchIndex]];
+        eventTimeline.push(`batch_loaded:${loadedBatchIndex}`);
+        return { scrolled: true, beforeTop: 0, afterTop: 600, containerType: 'ancestor' };
+      }
+      return { scrolled: false, beforeTop: 600, afterTop: 600, containerType: 'ancestor' };
+    },
+    scanChatRepliesReadOnly: () => [],
+    isDocumentVisible: () => docVisible,
+    getCurrentUrl: () => currentUrl
+  };
+
+  const bridge = {
+    getStateSnapshot: () => controller.handleMessage(createMessage(MSG.GET_STATE_SNAPSHOT)),
+    getRecords: () => controller.handleMessage(createMessage(MSG.GET_RECORDS)),
+    upsertRecord: async (payload) => {
+      const rec = payload?.record || payload;
+      eventTimeline.push(`record:${rec.status}:${rec.jobKey}`);
+      return controller.handleMessage(createMessage(MSG.UPSERT_RECORD, payload));
+    },
+    appendLog: (entry) => controller.handleMessage(createMessage(MSG.APPEND_LOG, entry)),
+    acquireSessionLock: (payload) => controller.handleMessage(createMessage(MSG.ACQUIRE_SESSION_LOCK, payload)),
+    heartbeatSession: (payload) => controller.handleMessage(createMessage(MSG.HEARTBEAT_SESSION, payload)),
+    releaseSessionLock: (payload) => controller.handleMessage(createMessage(MSG.RELEASE_SESSION_LOCK, payload)),
+    onUpdate: (snap) => {
+      snapshots.push(snap);
+      if (behavior.onSnapshot) behavior.onSnapshot(snap, controls);
+    }
+  };
+
+  const executor = createAutoExecutor({
+    adapter,
+    bridge,
+    sidePanelOpen: true,
+    timings: {
+      cardSwitchDelayMs: 1,
+      detailSyncTimeoutMs: 40,
+      modalConfirmTimeoutMs: 40,
+      modalCloseTimeoutMs: 40,
+      scrollWaitTimeoutMs: 25,
+      pollIntervalMs: 5,
+      countdownTickMs: 5,
+      cooldownScale: 0.0005, // 将 40~80s 缩放为 20~40ms 以便单测高速稳定运行，仍完整检验 1 位小数逻辑
+      sessionHeartbeatMs: 5000,
+      maxEmptyScrolls: 5,
+      ...(behavior.timings || {})
+    }
+  });
+
+  const controls = {
+    executor,
+    controller,
+    storage,
+    eventTimeline,
+    snapshots,
+    setDocVisible: (v) => {
+      docVisible = v;
+    },
+    setRisk: (r) => {
+      activeRisk = r;
+    },
+    setUrl: (u) => {
+      currentUrl = u;
+    },
+    closeSidePanel: async () => {
+      if (disconnectPortCb) await disconnectPortCb();
+      await executor.handleSidePanelState({ open: false });
+    },
+    getCounts: () => ({
+      greetClickCount,
+      stayClickCount,
+      continueClickCount,
+      forbiddenClickCount
+    })
+  };
+
+  return controls;
+}
+
+test('23. executor.js 完整端到端闭环：扫描→点卡→防串岗→打分→先写sending→立即沟通→确认弹窗→写sent→留在此页→随机冷却→滚动加载→5次空滚结束', async () => {
+  const batch1 = [
+    makeGoodJob({
+      url: 'https://www.zhipin.com/job_detail/GOOD_01.html',
+      domJobId: 'GOOD_01',
+      title: 'AI算法工程师（大模型）',
+      company: '星辰智算科技'
+    }),
+    // 排除项：外包岗（应直接跳过不点击发送）
+    makeGoodJob({
+      url: 'https://www.zhipin.com/job_detail/EXCL_02.html',
+      domJobId: 'EXCL_02',
+      title: 'AI算法工程师（外包驻场）',
+      company: '人力外包公司'
+    }),
+    // 缺职责岗：完整度 65% < 70%（应标 needs_confirm 不发送）
+    makeGoodJob({
+      url: 'https://www.zhipin.com/job_detail/NODESC_03.html',
+      domJobId: 'NODESC_03',
+      title: '大模型工程师',
+      company: '极光智能',
+      description: ''
+    }),
+    // 已沟通岗（应跳过并记 external_processed）
+    makeGoodJob({
+      url: 'https://www.zhipin.com/job_detail/DONE_04.html',
+      domJobId: 'DONE_04',
+      title: 'AI算法工程师',
+      company: '天穹数据',
+      alreadyCommunicated: true
+    })
+  ];
+  const batch2 = [
+    makeGoodJob({
+      url: 'https://www.zhipin.com/job_detail/GOOD_05.html',
+      domJobId: 'GOOD_05',
+      title: '大模型算法工程师',
+      company: '云帆人工智能',
+      cityRaw: '杭州·余杭区'
+    })
+  ];
+
+  const harness = await createExecutorTestHarness({ batches: [batch1, batch2] });
+  const startRes = await harness.executor.start();
+  assert.equal(startRes.ok, true);
+  await harness.executor.waitForIdle();
+
+  const finalSnap = harness.executor.getSnapshot();
+  assert.equal(finalSnap.status, EXEC_STATUS.COMPLETED);
+  assert.equal(finalSnap.scroll.emptyScrollCount, 5, '必须连续 5 次空滚动后才自动结束');
+  assert.equal(finalSnap.counts.sessionSent, 2);
+
+  const counts = harness.getCounts();
+  assert.equal(counts.greetClickCount, 2);
+  assert.equal(counts.stayClickCount, 2);
+  assert.equal(counts.continueClickCount, 0);
+
+  // 验证严格顺序：先写 sending -> 点立即沟通 -> 弹窗确认 -> 写 sent -> 点留在此页
+  const idxSending1 = harness.eventTimeline.indexOf('record:sending:job:GOOD_01');
+  const idxGreet1 = harness.eventTimeline.indexOf('click:greet:GOOD_01');
+  const idxModal1 = harness.eventTimeline.indexOf('modal:已向BOSS发送消息:GOOD_01');
+  const idxSent1 = harness.eventTimeline.indexOf('record:sent:job:GOOD_01');
+  const idxStay1 = harness.eventTimeline.indexOf('click:stay');
+  assert.ok(idxSending1 >= 0 && idxSending1 < idxGreet1, '必须先写 sending 再点击立即沟通');
+  assert.ok(idxGreet1 < idxModal1 && idxModal1 < idxSent1, '必须确认弹窗出现后再写 sent');
+  assert.ok(idxSent1 < idxStay1, '必须在落盘 sent 后点击留在此页');
+
+  // 验证滚动加载了第二批职位
+  assert.ok(harness.eventTimeline.includes('batch_loaded:1'));
+  assert.ok(harness.eventTimeline.includes('record:sent:job:GOOD_05'));
+
+  // 验证冷却倒计时严格在 [40.0, 80.0] 且 1 位小数，且输出 XX.Xs
+  const cooldownSnap = harness.snapshots.find((s) => s.status === EXEC_STATUS.COOLDOWN && s.cooldown.active);
+  assert.ok(cooldownSnap, '应产生冷却倒计时推送快照');
+  assert.ok(cooldownSnap.cooldown.totalSec >= 40.0 && cooldownSnap.cooldown.totalSec <= 80.0);
+  assert.match(cooldownSnap.cooldown.remainingText, /^\d+\.\ds$/);
+
+  // 验证最终存储状态与会话锁已释放
+  const records = await harness.storage.getRecordsMap();
+  assert.equal(records['job:GOOD_01'].status, JOB_STATUS.SENT);
+  assert.equal(records['job:GOOD_05'].status, JOB_STATUS.SENT);
+  assert.equal(records['job:DONE_04'].status, JOB_STATUS.EXTERNAL_PROCESSED);
+  assert.equal(records['job:EXCL_02'], undefined);
+  assert.equal(records['job:NODESC_03'], undefined);
+  assert.equal(await harness.storage.getSession(), null);
+});
+
+test('24. executor.js 异常熔断：右侧防串岗失败立即阻断（绝不点击发送）', async () => {
+  const job = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/CARD_01.html',
+    domJobId: 'CARD_01'
+  });
+  const wrongDetail = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/WRONG_99.html',
+    domJobId: 'WRONG_99',
+    title: '完全不相关的销售岗位',
+    company: '其他公司'
+  });
+
+  const harness = await createExecutorTestHarness({
+    batches: [[job]],
+    behavior: { mismatchDetail: wrongDetail }
+  });
+  await harness.executor.start();
+  await harness.executor.waitForIdle();
+
+  const snap = harness.executor.getSnapshot();
+  assert.equal(snap.status, EXEC_STATUS.BLOCKED);
+  assert.equal(snap.blocker?.kind, 'detail_mismatch');
+  assert.equal(harness.getCounts().greetClickCount, 0);
+  assert.equal(await harness.storage.getSession(), null);
+});
+
+test('25. executor.js 异常熔断：命中「投递简历」危险按钮绝对禁止点击', async () => {
+  const forbiddenJob = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/FORB_01.html',
+    domJobId: 'FORB_01',
+    actionType: 'forbidden'
+  });
+
+  const harness = await createExecutorTestHarness({ batches: [[forbiddenJob]] });
+  await harness.executor.start();
+  await harness.executor.waitForIdle();
+
+  const snap = harness.executor.getSnapshot();
+  assert.equal(snap.status, EXEC_STATUS.BLOCKED);
+  assert.equal(snap.blocker?.kind, 'forbidden_action');
+  assert.equal(harness.getCounts().forbiddenClickCount, 0);
+  assert.equal(harness.getCounts().greetClickCount, 0);
+});
+
+test('26. executor.js 异常熔断：验证码弹窗立即熔断停止', async () => {
+  const job = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/CAP_01.html',
+    domJobId: 'CAP_01'
+  });
+
+  const harness = await createExecutorTestHarness({
+    batches: [[job]],
+    behavior: {
+      triggerRiskOnGreet: {
+        blocked: true,
+        kind: 'risk_control',
+        message: '检测到滑块验证码，已立即暂停'
+      }
+    }
+  });
+  await harness.executor.start();
+  await harness.executor.waitForIdle();
+
+  const snap = harness.executor.getSnapshot();
+  assert.equal(snap.status, EXEC_STATUS.BLOCKED);
+  assert.equal(snap.blocker?.kind, 'risk_control');
+  const records = await harness.storage.getRecordsMap();
+  assert.equal(records['job:CAP_01'].status, JOB_STATUS.UNKNOWN_RESULT);
+
+  // 点击前就出现验证码时连点都不点
+  const harnessPre = await createExecutorTestHarness({ batches: [[job]] });
+  harnessPre.setRisk({ blocked: true, kind: 'risk_control', message: '请完成滑块安全验证' });
+  const resPre = await harnessPre.executor.start();
+  assert.equal(resPre.ok, false);
+  assert.equal(harnessPre.executor.getSnapshot().status, EXEC_STATUS.BLOCKED);
+  assert.equal(harnessPre.getCounts().greetClickCount, 0);
+});
+
+test('27. executor.js 异常熔断：点击后超时无确认弹窗记 unknown_result 且永不重试', async () => {
+  const job = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/UNK_01.html',
+    domJobId: 'UNK_01'
+  });
+
+  const harness = await createExecutorTestHarness({
+    batches: [[job]],
+    behavior: { suppressConfirmModal: true }
+  });
+  await harness.executor.start();
+  await harness.executor.waitForIdle();
+
+  const snap = harness.executor.getSnapshot();
+  assert.equal(snap.status, EXEC_STATUS.BLOCKED);
+  assert.equal(snap.blocker?.kind, 'unknown_result');
+  assert.equal(harness.getCounts().greetClickCount, 1);
+
+  const records = await harness.storage.getRecordsMap();
+  assert.equal(records['job:UNK_01'].status, JOB_STATUS.UNKNOWN_RESULT);
+
+  // 即使重新启动新一轮执行，unknown_result 岗位也必须被去重永久锁死，绝不再次点击发送
+  await harness.executor.stop();
+  const restartRes = await harness.executor.start();
+  assert.equal(restartRes.ok, true);
+  await harness.executor.waitForIdle();
+  assert.equal(harness.getCounts().greetClickCount, 1, 'unknown_result 岗位绝不可自动重试');
+});
+
+test('28. executor.js 异常熔断：标签页不可见自动暂停 & 侧边栏关闭秒停并释锁', async () => {
+  const jobs = [
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/VIS_01.html', domJobId: 'VIS_01' }),
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/VIS_02.html', domJobId: 'VIS_02', company: '智海科技' })
+  ];
+
+  // A. 冷却期间标签页切后台 -> 立即 PAUSED (tab_hidden)
+  let hidOnce = false;
+  const harnessVis = await createExecutorTestHarness({
+    batches: [jobs],
+    behavior: {
+      timings: { cooldownScale: 0.005 },
+      onSnapshot: (snap, ctrls) => {
+        if (!hidOnce && snap.status === EXEC_STATUS.COOLDOWN) {
+          hidOnce = true;
+          ctrls.setDocVisible(false);
+          ctrls.executor.handleVisibilityChange(false);
+        }
+      }
+    }
+  });
+  await harnessVis.executor.start();
+  await harnessVis.executor.waitForIdle();
+  assert.equal(harnessVis.executor.getSnapshot().status, EXEC_STATUS.PAUSED);
+  assert.equal(harnessVis.executor.getSnapshot().blocker?.kind, 'tab_hidden');
+  assert.equal(harnessVis.getCounts().greetClickCount, 1);
+
+  // B. 冷却期间侧边栏关闭 -> 立即 STOPPED (sidepanel_closed) 且释放锁
+  let closedOnce = false;
+  const harnessSp = await createExecutorTestHarness({
+    batches: [jobs],
+    behavior: {
+      timings: { cooldownScale: 0.005 },
+      onSnapshot: (snap, ctrls) => {
+        if (!closedOnce && snap.status === EXEC_STATUS.COOLDOWN) {
+          closedOnce = true;
+          ctrls.closeSidePanel();
+        }
+      }
+    }
+  });
+  await harnessSp.executor.start();
+  await harnessSp.executor.waitForIdle();
+  assert.equal(harnessSp.executor.getSnapshot().status, EXEC_STATUS.STOPPED);
+  assert.equal(harnessSp.executor.getSnapshot().blocker?.kind, 'sidepanel_closed');
+  assert.equal(harnessSp.getCounts().greetClickCount, 1);
+  assert.equal(await harnessSp.storage.getSession(), null);
+});
+
+test('29. executor.js 异常熔断：达到每日沟通上限自动停止，不超额发送', async () => {
+  const jobs = [
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/LIM_01.html', domJobId: 'LIM_01', company: '甲公司' }),
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/LIM_02.html', domJobId: 'LIM_02', company: '乙公司' })
+  ];
+
+  const harness = await createExecutorTestHarness({
+    batches: [jobs],
+    execConfigOverrides: { dailyLimit: 1 }
+  });
+  await harness.executor.start();
+  await harness.executor.waitForIdle();
+
+  const snap = harness.executor.getSnapshot();
+  assert.equal(snap.status, EXEC_STATUS.COMPLETED);
+  assert.equal(harness.getCounts().greetClickCount, 1);
+  assert.equal(snap.stats.today.greetedCount, 1);
+  assert.equal(snap.stats.today.remainingQuota, 0);
+});
+
+test('30. 端到端闭环：自动打招呼后在聊天页只读扫描 HR 回复并实时更新回复率', async () => {
+  const jobs = [
+    makeGoodJob({
+      url: 'https://www.zhipin.com/job_detail/REP_01.html',
+      domJobId: 'REP_01',
+      title: 'AI算法工程师',
+      company: '星辰智算科技'
+    }),
+    makeGoodJob({
+      url: 'https://www.zhipin.com/job_detail/REP_02.html',
+      domJobId: 'REP_02',
+      title: '大模型工程师',
+      company: '云帆人工智能'
+    })
+  ];
+
+  const harness = await createExecutorTestHarness({ batches: [jobs] });
+  await harness.executor.start();
+  await harness.executor.waitForIdle();
+  assert.equal(harness.getCounts().greetClickCount, 2);
+
+  // 初始回复率为 0%
+  const beforeStats = await harness.controller.handleMessage(createMessage(MSG.GET_STATS));
+  assert.equal(beforeStats.data.allTime.totalGreeted, 2);
+  assert.equal(beforeStats.data.allTime.responseRate, 0);
+
+  // 模拟打开 BOSS 聊天页，星辰智算 HR 已回复
+  const chatEnv = createMiniDocument({
+    url: 'https://www.zhipin.com/web/geek/chat',
+    bodyChildren: [
+      new MiniElement('div', {
+        classes: ['user-list'],
+        children: [
+          new MiniElement('div', {
+            classes: ['geek-item'],
+            attrs: {
+              'data-company': '星辰智算科技',
+              'data-title': 'AI算法工程师',
+              'data-has-hr-reply': 'true'
+            }
+          }),
+          new MiniElement('div', {
+            classes: ['geek-item'],
+            attrs: {
+              'data-company': '云帆人工智能',
+              'data-title': '大模型工程师'
+            }
+          })
+        ]
+      })
+    ]
+  });
+
+  const scannedReplies = scanChatRepliesReadOnly(chatEnv.doc, chatEnv.win);
+  const syncRes = await harness.controller.handleMessage(
+    createMessage(MSG.SYNC_CHAT_REPLIES, { items: scannedReplies })
+  );
+  assert.equal(syncRes.ok, true);
+  assert.equal(syncRes.data.updatedCount, 1);
+  assert.equal(syncRes.data.stats.allTime.totalGreeted, 2);
+  assert.equal(syncRes.data.stats.allTime.repliedCount, 1);
+  assert.equal(syncRes.data.stats.allTime.responseRate, 50.0);
+});
+
+test('31. executor.js 补充门禁：多按钮歧义拦截、紧急停止关闭总开关与释放会话锁', async () => {
+  const ambigJob = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/AMB_01.html',
+    domJobId: 'AMB_01',
+    actionType: 'ambiguous'
+  });
+
+  const harness = await createExecutorTestHarness({ batches: [[ambigJob]] });
+  await harness.executor.start();
+  await harness.executor.waitForIdle();
+
+  assert.equal(harness.executor.getSnapshot().status, EXEC_STATUS.BLOCKED);
+  assert.equal(harness.executor.getSnapshot().blocker?.kind, 'ambiguous_button');
+  assert.equal(harness.getCounts().greetClickCount, 0);
+
+  // 紧急停止必须关闭总开关并清除锁
+  const stopRes = await harness.controller.handleMessage(createMessage(MSG.CMD_EMERGENCY_STOP));
+  assert.equal(stopRes.ok, true);
+  assert.equal(stopRes.data.execConfig.masterEnabled, false);
+  await harness.executor.emergencyStop();
+  assert.equal(harness.executor.getSnapshot().status, EXEC_STATUS.STOPPED);
+  assert.equal(await harness.storage.getSession(), null);
+});
+
+test('32. executor.js 暂停后恢复强制重跑页面与风控校验（有风控阻断恢复，清风控后顺利恢复）', async () => {
+  const jobs = [
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/RES_01.html', domJobId: 'RES_01', company: '智云一' }),
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/RES_02.html', domJobId: 'RES_02', company: '智云二' })
+  ];
+
+  let pausedOnce = false;
+  const harness = await createExecutorTestHarness({
+    batches: [jobs],
+    behavior: {
+      timings: { cooldownScale: 0.005 },
+      onSnapshot: (snap, ctrls) => {
+        if (!pausedOnce && snap.status === EXEC_STATUS.COOLDOWN) {
+          pausedOnce = true;
+          ctrls.executor.pause('测试手动暂停');
+        }
+      }
+    }
+  });
+
+  await harness.executor.start();
+  await harness.executor.waitForIdle();
+  assert.equal(harness.executor.getSnapshot().status, EXEC_STATUS.PAUSED);
+  assert.equal(harness.getCounts().greetClickCount, 1);
+
+  // 恢复前插入风控弹窗：resume() 必须强制重校验并拒绝恢复
+  harness.setRisk({ blocked: true, kind: 'risk_control', message: '请先完成滑块验证' });
+  const deniedResume = await harness.executor.resume();
+  assert.equal(deniedResume.ok, false);
+  assert.equal(harness.executor.getSnapshot().status, EXEC_STATUS.BLOCKED);
+  assert.equal(harness.getCounts().greetClickCount, 1);
+
+  // 解除风控后恢复：应顺利发送第 2 个岗位并完成 5 次空滚结束
+  harness.setRisk(null);
+  const okResume = await harness.executor.resume();
+  assert.equal(okResume.ok, true);
+  await harness.executor.waitForIdle();
+  assert.equal(harness.executor.getSnapshot().status, EXEC_STATUS.COMPLETED);
+  assert.equal(harness.getCounts().greetClickCount, 2);
+});
+
+test('33. 回归验收：onlyCompleteJobs 开关生效 & SYNC_CHAT_REPLIES 触发回复率实时广播', async () => {
+  const missingDescJob = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/COMP_01.html',
+    domJobId: 'COMP_01',
+    description: '' // 完整度 65% < 70%
+  });
+
+  // A. onlyCompleteJobs = true（默认）：缺职责岗位标 needs_confirm，绝不发送
+  const strictHarness = await createExecutorTestHarness({
+    batches: [[missingDescJob]],
+    execConfigOverrides: { onlyCompleteJobs: true }
+  });
+  await strictHarness.executor.start();
+  await strictHarness.executor.waitForIdle();
+  assert.equal(strictHarness.getCounts().greetClickCount, 0);
+  assert.equal(strictHarness.executor.getSnapshot().jobs[0]?.status, JOB_STATUS.NEEDS_CONFIRM);
+
+  // B. onlyCompleteJobs = false：放开完整度门槛，高分岗位正常发送
+  const relaxedHarness = await createExecutorTestHarness({
+    batches: [[missingDescJob]],
+    execConfigOverrides: { onlyCompleteJobs: false }
+  });
+  await relaxedHarness.executor.start();
+  await relaxedHarness.executor.waitForIdle();
+  assert.equal(relaxedHarness.getCounts().greetClickCount, 1);
+
+  // C. SYNC_CHAT_REPLIES 升级 sent -> replied 后实时广播 EVT_CONFIG_UPDATED
+  const runtimeEvents = [];
+  const storage = createStorageAdapter(createMemoryStorageArea());
+  const controller = createBackgroundController({
+    storage,
+    broadcastRuntimeEvent: async (type, payload) => runtimeEvents.push({ type, payload })
+  });
+  await controller.handleMessage(
+    createMessage(MSG.UPSERT_RECORD, {
+      jobKey: 'job:bc_1',
+      urlJobId: 'bc_1',
+      title: 'AI算法工程师',
+      company: '星辰智算科技',
+      status: JOB_STATUS.SENT
+    })
+  );
+  const syncRes = await controller.handleMessage(
+    createMessage(MSG.SYNC_CHAT_REPLIES, {
+      items: [{ company: '星辰智算科技', title: 'AI算法工程师', hasHrReply: true }]
+    })
+  );
+  assert.equal(syncRes.ok, true);
+  assert.equal(syncRes.data.updatedCount, 1);
+  assert.ok(
+    runtimeEvents.some(
+      (e) => e.type === MSG.EVT_CONFIG_UPDATED && e.payload?.reason === 'chat_replies_synced'
+    ),
+    'SYNC_CHAT_REPLIES 升级记录后必须广播 EVT_CONFIG_UPDATED 通知前端刷新回复率'
+  );
+});
+
+test('34. collectDomDiagnostics 采集脱敏结构诊断快照（不泄露查询参数与隐私）', () => {
+  const env = createMiniDocument({
+    url: 'https://www.zhipin.com/web/geek/job?query=AI&secretToken=SENSITIVE_123',
+    bodyChildren: [
+      new MiniElement('div', {
+        classes: ['job-list-box'],
+        children: [
+          new MiniElement('div', {
+            classes: ['job-card-box'],
+            attrs: { 'data-jobid': 'DIAG_01' },
+            children: [
+              new MiniElement('span', { classes: ['job-name'], text: 'AI算法工程师' }),
+              new MiniElement('span', { classes: ['company-name'], text: '星辰智算' })
+            ]
+          })
+        ]
+      }),
+      new MiniElement('div', {
+        classes: ['job-detail-box'],
+        children: [
+          new MiniElement('button', { classes: ['btn-startchat'], text: '立即沟通' })
+        ]
+      }),
+      new MiniElement('div', {
+        classes: ['dialog-wrap'],
+        children: [
+          new MiniElement('div', { classes: ['dialog-title'], text: '已向BOSS发送消息' })
+        ]
+      })
+    ]
+  });
+
+  const diag = collectDomDiagnostics(env.doc, env.win);
+  assert.equal(diag.pathname, '/web/geek/job');
+  assert.equal(JSON.stringify(diag).includes('SENSITIVE_123'), false, '绝不能泄露 URL query token');
+  assert.equal(diag.pageType, PAGE_TYPES.JOB_SEARCH);
+  assert.equal(diag.cardCount, 1);
+  assert.equal(diag.cardSelector, '.job-card-box');
+  assert.equal(diag.detailBoxVisible, true);
+  assert.equal(diag.detailSelector, '.job-detail-box');
+  assert.equal(diag.actionButtonStatus, 'ready');
+  assert.ok(diag.actionButtonTexts.includes('立即沟通'));
+  assert.equal(diag.visibleDialogCount, 1);
+  assert.ok(diag.visibleDialogSnippets.includes('已向BOSS发送消息'));
+});
+
+test('35. 错误与诊断日志增强：扫描为空/熔断附带诊断 detail，后台未捕获异常自动落盘 sw_message_error', async () => {
+  // A. 扫描 0 卡片记录 scan_empty_result + 诊断 detail
+  const emptyHarness = await createExecutorTestHarness({ batches: [[]] });
+  emptyHarness.executor.adapter.collectDomDiagnostics = () => ({
+    pathname: '/web/geek/job',
+    pageType: PAGE_TYPES.JOB_SEARCH,
+    cardCount: 0,
+    cardSelector: null,
+    detailBoxVisible: false
+  });
+  const scanRes = await emptyHarness.executor.scanCurrentPage();
+  assert.equal(scanRes.ok, true);
+  const logsAfterScan = await emptyHarness.storage.getLogs();
+  const emptyLog = logsAfterScan.find((l) => l.event === 'scan_empty_result');
+  assert.ok(emptyLog, '扫描 0 张卡片时必须记录 scan_empty_result 日志');
+  assert.equal(emptyLog.level, 'warn');
+  assert.equal(emptyLog.detail?.cardCount, 0);
+  assert.equal(emptyLog.detail?.cardSelector, null);
+
+  // B. 熔断事件自动附带诊断 detail
+  const badBtnJob = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/DIAG_FORBID.html',
+    domJobId: 'DIAG_FORBID',
+    actionType: 'forbidden'
+  });
+  const forbidHarness = await createExecutorTestHarness({ batches: [[badBtnJob]] });
+  forbidHarness.executor.adapter.collectDomDiagnostics = () => ({
+    pathname: '/web/geek/job',
+    actionButtonStatus: 'forbidden',
+    actionButtonTexts: ['投递简历']
+  });
+  await forbidHarness.executor.start();
+  await forbidHarness.executor.waitForIdle();
+  const forbidLogs = await forbidHarness.storage.getLogs();
+  const breakerLog = forbidLogs.find((l) => l.event === 'breaker_forbidden_action');
+  assert.ok(breakerLog, '熔断必须写入 breaker_forbidden_action 日志');
+  assert.equal(breakerLog.level, 'error');
+  assert.deepEqual(breakerLog.detail?.actionButtonTexts, ['投递简历']);
+
+  // C. 后台发生未预期异常时自动记录 sw_message_error
+  const memArea = createMemoryStorageArea();
+  const storage = createStorageAdapter(memArea);
+  const brokenStorage = {
+    ...storage,
+    async getRecordsMap() {
+      throw new Error('模拟存储读取故障');
+    }
+  };
+  const controller = createBackgroundController({ storage: brokenStorage });
+  const failRes = await controller.handleMessage(createMessage(MSG.GET_RECORDS));
+  assert.equal(failRes.ok, false);
+  const swLogs = await storage.getLogs();
+  const swErrLog = swLogs.find((l) => l.event === 'sw_message_error');
+  assert.ok(swErrLog, '后台未捕获异常必须落盘 sw_message_error 日志');
+  assert.equal(swErrLog.level, 'error');
+  assert.equal(swErrLog.detail?.msgType, MSG.GET_RECORDS);
+  assert.ok(swErrLog.reason.includes('模拟存储读取故障'));
+});
+
+test('36. 日志与备份导出统一归档至 boss-job-assistant-logs 子目录并带秒级时间戳防覆盖', async () => {
+  const sampleDate = new Date(2026, 11, 23, 17, 35, 9);
+  const ts = formatFilenameTimestamp(sampleDate);
+  assert.equal(ts, '2026-12-23_17-35-09');
+  assert.equal(ts.includes(':'), false, 'Windows 文件名不能包含冒号');
+
+  const captured = [];
+  const fakeDownloads = {
+    async download(opts) {
+      captured.push(opts);
+      return 101;
+    }
+  };
+
+  const logOut = await downloadJsonFile({
+    data: { logs: [] },
+    subfolder: 'boss-job-assistant-logs',
+    filenamePrefix: 'boss-job-assistant-logs',
+    now: sampleDate,
+    downloadsApi: fakeDownloads
+  });
+  assert.equal(logOut.usedDownloadsApi, true);
+  assert.equal(
+    logOut.filename,
+    'boss-job-assistant-logs/boss-job-assistant-logs-2026-12-23_17-35-09.json'
+  );
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0].filename, logOut.filename);
+  assert.equal(captured[0].saveAs, false);
+  assert.equal(captured[0].conflictAction, 'uniquify');
+
+  const backupOut = await downloadJsonFile({
+    data: { schema: 'boss-job-assistant-backup' },
+    subfolder: 'boss-job-assistant-logs',
+    filenamePrefix: 'boss-job-assistant-backup',
+    now: sampleDate,
+    downloadsApi: fakeDownloads
+  });
+  assert.equal(backupOut.usedDownloadsApi, true);
+  assert.equal(
+    backupOut.filename,
+    'boss-job-assistant-logs/boss-job-assistant-backup-2026-12-23_17-35-09.json'
+  );
+});

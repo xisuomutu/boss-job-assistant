@@ -1,0 +1,322 @@
+/**
+ * 通用纯工具函数库（防 XSS、词边界匹配、1 位小数随机冷却、本地时间格式化、FNV-1a 等）
+ * 零外部依赖，兼容扩展与 Node.js 环境
+ */
+
+import { ALLOWED_HOST_SUFFIXES } from './constants.js';
+
+const HTML_ESCAPE_MAP = Object.freeze({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+  '`': '&#96;'
+});
+
+/** 严格 HTML 转义，防止文本与属性注入 XSS */
+export function escapeHtml(value) {
+  if (value === null || value === undefined) return '';
+  return String(value).replace(/[&<>"'`]/g, (ch) => HTML_ESCAPE_MAP[ch]);
+}
+
+/** 转义正则特殊字符 */
+export function escapeRegex(str) {
+  return String(str ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const ASCII_WORD_START_RE = /^[A-Za-z0-9_]/;
+const ASCII_WORD_END_RE = /[A-Za-z0-9_]$/;
+const ASCII_SYMBOL_END_RE = /[+#]$/;
+
+/**
+ * 带词边界保护的关键词匹配（大小写不敏感）
+ * - 防止 `Java` 误中 `JavaScript`、`C` 误中 `C++/C#/CSS/React`、`Go` 误中 `MongoDB`、`JS` 误中 `Vue.js`
+ * - 对纯中文及中英混合词（如 `熟悉Java开发`、`C/C++`、`AI算法工程师`）保持自然命中
+ */
+export function matchTermWithBoundary(text, term) {
+  const haystack = String(text ?? '');
+  const needle = String(term ?? '').trim();
+  if (!haystack || !needle) return false;
+
+  const escaped = escapeRegex(needle);
+  const leftBoundary = ASCII_WORD_START_RE.test(needle) ? '(?<![A-Za-z0-9_.])' : '';
+
+  let rightBoundary = '';
+  if (ASCII_WORD_END_RE.test(needle)) {
+    rightBoundary = '(?![A-Za-z0-9_+#])';
+  } else if (ASCII_SYMBOL_END_RE.test(needle)) {
+    rightBoundary = '(?![+#])';
+  }
+
+  const regex = new RegExp(`${leftBoundary}${escaped}${rightBoundary}`, 'i');
+  return regex.test(haystack);
+}
+
+/** 清理空白字符、不可见零宽字符并合并空格 */
+export function cleanText(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** 将逗号/顿号/分号/换行分隔的关键词或数组解析为去重字符串数组 */
+export function parseKeywordList(input) {
+  const rawList = Array.isArray(input)
+    ? input
+    : typeof input === 'string'
+      ? input.split(/[,，、;；\r\n|]+/)
+      : [];
+  const seen = new Set();
+  const out = [];
+  for (const item of rawList) {
+    const cleaned = cleanText(item);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
+/** 数值钳位，非有限数值回退到 fallback */
+export function clamp(value, min, max, fallback = min) {
+  if (value === null || value === undefined || value === '') return fallback;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  const low = Math.min(min, max);
+  const high = Math.max(min, max);
+  return Math.min(high, Math.max(low, num));
+}
+
+/**
+ * 生成 [minSec, maxSec] 范围内的随机冷却秒数，严格保留 1 位小数（如 53.4）
+ */
+export function pickRandomIntervalSec(minSec = 40, maxSec = 80, rng = Math.random) {
+  const a = Number.isFinite(Number(minSec)) ? Number(minSec) : 40;
+  const b = Number.isFinite(Number(maxSec)) ? Number(maxSec) : 80;
+  const low = Math.min(a, b);
+  const high = Math.max(a, b);
+  const lowTenths = Math.ceil(low * 10 - 1e-9);
+  const highTenths = Math.floor(high * 10 + 1e-9);
+  if (highTenths <= lowTenths) {
+    return Math.round(low * 10) / 10;
+  }
+  const rawRand = typeof rng === 'function' ? Number(rng()) : Math.random();
+  const safeRand = Number.isFinite(rawRand) ? Math.min(0.999999999999, Math.max(0, rawRand)) : 0;
+  const pickedTenths = lowTenths + Math.floor(safeRand * (highTenths - lowTenths + 1));
+  return pickedTenths / 10;
+}
+
+/** 将剩余毫秒格式化为 1 位小数倒计时文本（如 53.4s） */
+export function formatCountdownSec(remainingMs) {
+  const ms = Number(remainingMs);
+  if (!Number.isFinite(ms) || ms <= 0) return '0.0s';
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+/** 按本地时区格式化日期：YYYY-MM-DD */
+export function formatLocalDate(ts = Date.now()) {
+  const d = ts instanceof Date ? ts : new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/** 按本地时区格式化日期时间：YYYY-MM-DD HH:mm:ss */
+export function formatLocalDateTime(ts = Date.now()) {
+  const d = ts instanceof Date ? ts : new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${formatLocalDate(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+/** 按本地时区格式化文件名安全时间戳：YYYY-MM-DD_HH-mm-ss（无冒号，兼容 Windows/macOS/Linux） */
+export function formatFilenameTimestamp(ts = Date.now()) {
+  const d = ts instanceof Date ? ts : new Date(ts);
+  if (Number.isNaN(d.getTime())) return 'unknown';
+  return `${formatLocalDate(d)}_${pad2(d.getHours())}-${pad2(d.getMinutes())}-${pad2(d.getSeconds())}`;
+}
+
+/**
+ * 统一导出 JSON 文件到浏览器下载目录下的固定子文件夹（默认 Downloads/boss-job-assistant-logs/）
+ * 优先使用 chrome.downloads.download 实现子目录归档与自动防重名；不可用时降级为 <a download>
+ */
+export async function downloadJsonFile({
+  data,
+  subfolder = 'boss-job-assistant-logs',
+  filenamePrefix = 'boss-job-assistant-logs',
+  now = Date.now(),
+  downloadsApi = null
+} = {}) {
+  const safeFolder = String(subfolder || 'boss-job-assistant-logs')
+    .replace(/[\\:*?"<>|]/g, '')
+    .replace(/^\/+|\/+$/g, '');
+  const safePrefix = String(filenamePrefix || 'boss-job-assistant-export').replace(
+    /[\\/:*?"<>|]/g,
+    ''
+  );
+  const baseName = `${safePrefix}-${formatFilenameTimestamp(now)}.json`;
+  const relativePath = safeFolder ? `${safeFolder}/${baseName}` : baseName;
+
+  const jsonText = JSON.stringify(data, null, 2);
+  const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+
+  const api =
+    downloadsApi ||
+    (typeof chrome !== 'undefined' && chrome.downloads?.download ? chrome.downloads : null);
+
+  if (api && typeof api.download === 'function') {
+    try {
+      await api.download({
+        url,
+        filename: relativePath,
+        saveAs: false,
+        conflictAction: 'uniquify'
+      });
+      const revokeTimer = setTimeout(() => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // 忽略释放错误
+        }
+      }, 10000);
+      revokeTimer?.unref?.();
+      return { usedDownloadsApi: true, filename: relativePath, baseName };
+    } catch {
+      // downloads API 失败时安全降级为 <a download>
+    }
+  }
+
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = baseName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { usedDownloadsApi: false, filename: baseName, baseName };
+}
+
+/** 格式化相对时间（简体中文） */
+export function formatRelativeTime(ts, now = Date.now()) {
+  const time = ts instanceof Date ? ts.getTime() : Number(ts);
+  const ref = now instanceof Date ? now.getTime() : Number(now);
+  if (!Number.isFinite(time) || !Number.isFinite(ref)) return '';
+  const diffSec = Math.floor((ref - time) / 1000);
+  if (diffSec < 0) return formatLocalDateTime(time);
+  if (diffSec < 60) return '刚刚';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}分钟前`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}小时前`;
+  if (diffSec < 86400 * 30) return `${Math.floor(diffSec / 86400)}天前`;
+  return formatLocalDate(time);
+}
+
+/** 校验主机名或完整 URL 是否属于允许的 BOSS 直聘域名 */
+export function isAllowedBossHost(hostOrUrl) {
+  if (!hostOrUrl || typeof hostOrUrl !== 'string') return false;
+  let hostname = hostOrUrl.trim().toLowerCase();
+  if (!hostname) return false;
+  if (hostname.includes('://')) {
+    try {
+      const parsed = new URL(hostname);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+      hostname = parsed.hostname.toLowerCase();
+    } catch {
+      return false;
+    }
+  } else {
+    hostname = hostname.split('/')[0].split(':')[0];
+  }
+  return ALLOWED_HOST_SUFFIXES.some(
+    (suffix) => hostname === suffix || hostname.endsWith(`.${suffix}`)
+  );
+}
+
+/** 生成局部唯一标识符 */
+export function generateId(prefix = 'bja') {
+  const tsPart = Date.now().toString(36);
+  const randPart = Math.random().toString(36).slice(2, 8);
+  return `${prefix}_${tsPart}_${randPart}`;
+}
+
+/** 确定性 32 位 FNV-1a 哈希，返回 8 位十六进制小写字符串 */
+export function fnv1aHash(input) {
+  const str = String(input ?? '');
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    hash ^= code & 0xff;
+    hash = Math.imul(hash, 0x01000193);
+    if (code > 0xff) {
+      hash ^= (code >>> 8) & 0xff;
+      hash = Math.imul(hash, 0x01000193);
+    }
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+/** 深拷贝普通数据对象（兼容不可 structuredClone 边缘情况） */
+export function deepClone(value) {
+  if (value === null || typeof value !== 'object') return value;
+  if (value instanceof Date) return new Date(value.getTime());
+  if (Array.isArray(value)) return value.map((item) => deepClone(item));
+  const out = {};
+  for (const key of Object.keys(value)) {
+    out[key] = deepClone(value[key]);
+  }
+  return out;
+}
+
+/** 支持 AbortSignal 取消的异步等待（无定时器/监听器泄漏） */
+export function sleep(ms, signal) {
+  const duration = Math.max(0, Number(ms) || 0);
+  return new Promise((resolve, reject) => {
+    const makeAbortError = () => {
+      const err = new Error('Operation aborted');
+      err.name = 'AbortError';
+      return err;
+    };
+    if (signal?.aborted) {
+      reject(makeAbortError());
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(makeAbortError());
+    };
+    const timer = setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, duration);
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+}
+
+/** 防抖函数（带 .cancel() 清理能力） */
+export function debounce(fn, delayMs = 200) {
+  let timer = null;
+  function debounced(...args) {
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      fn.apply(this, args);
+    }, Math.max(0, Number(delayMs) || 0));
+  }
+  debounced.cancel = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+  return debounced;
+}
