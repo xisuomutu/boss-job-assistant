@@ -9,7 +9,8 @@ import {
   DEFAULT_PROFILE,
   DEFAULT_RULES,
   HARD_LIMITS,
-  STORAGE_KEYS
+  STORAGE_KEYS,
+  UI_THEMES
 } from './constants.js';
 import { clamp, deepClone } from './utils.js';
 
@@ -217,6 +218,9 @@ export function createStorageAdapter(storageArea = null) {
     merged.confirmBeforeStart = Boolean(merged.confirmBeforeStart);
     merged.autoDetectRepliesOnChat = Boolean(merged.autoDetectRepliesOnChat);
     merged.accountNote = String(merged.accountNote || '').slice(0, 60);
+    merged.uiTheme = UI_THEMES.includes(merged.uiTheme)
+      ? merged.uiTheme
+      : DEFAULT_EXEC_CONFIG.uiTheme;
     return merged;
   }
 
@@ -282,19 +286,39 @@ export function createStorageAdapter(storageArea = null) {
     await setRaw({ [STORAGE_KEYS.SESSION]: session || null });
   }
 
-  async function getOnboarding() {
-    const res = await getRaw(STORAGE_KEYS.ONBOARDING);
+  /** 规范化首次引导、免责声明与使用说明已读状态 */
+  function normalizeOnboarding(raw = {}) {
+    const completed = Boolean(raw?.completed);
+    const disclaimerAccepted = Boolean(raw?.disclaimerAccepted);
+    const guideViewed = Boolean(disclaimerAccepted && raw?.guideViewed);
     return {
-      completed: Boolean(res[STORAGE_KEYS.ONBOARDING]?.completed),
-      completedAt: res[STORAGE_KEYS.ONBOARDING]?.completedAt || null
+      completed,
+      completedAt: completed ? raw?.completedAt || null : null,
+      disclaimerAccepted,
+      disclaimerAcceptedAt: disclaimerAccepted ? raw?.disclaimerAcceptedAt || null : null,
+      guideViewed,
+      guideViewedAt: guideViewed ? raw?.guideViewedAt || null : null
     };
   }
 
-  async function saveOnboarding(onboarding) {
-    const value = {
-      completed: Boolean(onboarding?.completed),
-      completedAt: onboarding?.completed ? onboarding.completedAt || Date.now() : null
-    };
+  async function getOnboarding() {
+    const res = await getRaw(STORAGE_KEYS.ONBOARDING);
+    return normalizeOnboarding(res[STORAGE_KEYS.ONBOARDING]);
+  }
+
+  async function saveOnboarding(onboarding = {}) {
+    const now = Date.now();
+    const value = normalizeOnboarding({
+      ...onboarding,
+      completedAt: onboarding?.completed ? onboarding.completedAt || now : null,
+      disclaimerAcceptedAt: onboarding?.disclaimerAccepted
+        ? onboarding.disclaimerAcceptedAt || now
+        : null,
+      guideViewedAt:
+        onboarding?.disclaimerAccepted && onboarding?.guideViewed
+          ? onboarding.guideViewedAt || now
+          : null
+    });
     await setRaw({ [STORAGE_KEYS.ONBOARDING]: value });
     return value;
   }
@@ -362,10 +386,7 @@ export function createStorageAdapter(storageArea = null) {
     if (d.records) writes[STORAGE_KEYS.RECORDS] = d.records;
     if (d.logs) writes[STORAGE_KEYS.LOGS] = d.logs.slice(-HARD_LIMITS.MAX_LOGS_COUNT);
     if (d.onboarding) {
-      writes[STORAGE_KEYS.ONBOARDING] = {
-        completed: Boolean(d.onboarding.completed),
-        completedAt: d.onboarding.completedAt || null
-      };
+      writes[STORAGE_KEYS.ONBOARDING] = normalizeOnboarding(d.onboarding);
     }
     // 导入后清理任何残留会话锁
     writes[STORAGE_KEYS.SESSION] = null;
@@ -381,6 +402,7 @@ export function createStorageAdapter(storageArea = null) {
     normalizeProfile,
     normalizeRules,
     normalizeExecConfig,
+    normalizeOnboarding,
     getProfile,
     saveProfile,
     getRules,

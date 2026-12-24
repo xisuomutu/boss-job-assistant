@@ -388,9 +388,12 @@ export function createBackgroundController({
         case MSG.SAVE_EXEC_CONFIG: {
           return await enqueueWrite(async () => {
             const current = await storage.getExecConfig();
+            const payloadKeys = Object.keys(payload);
+            const isThemeOnlyUpdate = payloadKeys.length === 1 && payloadKeys[0] === 'uiTheme';
             const mergedInput = { ...current, ...payload };
 
             if (
+              !isThemeOnlyUpdate &&
               payload.masterEnabled === true &&
               (!mergedInput.riskAcknowledged || !mergedInput.bossGreetingConfirmed)
             ) {
@@ -398,6 +401,26 @@ export function createBackgroundController({
             }
 
             const saved = await storage.saveExecConfig(mergedInput);
+
+            if (isThemeOnlyUpdate) {
+              if (saved.uiTheme !== current.uiTheme) {
+                await appendLogInternal({
+                  level: 'info',
+                  event: 'ui_theme_changed',
+                  reason: `界面主题已切换为：${saved.uiTheme}`
+                });
+              }
+              const stats = computeStats(await storage.getRecordsMap(), saved, nowFn());
+              const evtPayload = {
+                reason: 'ui_theme_changed',
+                execConfig: saved,
+                invalidateSession: false
+              };
+              await broadcastToBossTabs(MSG.EVT_CONFIG_UPDATED, evtPayload);
+              await broadcastRuntimeEvent(MSG.EVT_CONFIG_UPDATED, evtPayload);
+              return ok({ execConfig: saved, stats });
+            }
+
             const invalidateSession = !saved.masterEnabled;
             if (invalidateSession) {
               await storage.saveSession(null);
@@ -426,29 +449,88 @@ export function createBackgroundController({
 
         case MSG.UPDATE_ONBOARDING: {
           return await enqueueWrite(async () => {
-            const currentCfg = await storage.getExecConfig();
+            const [currentCfg, currentOnboarding] = await Promise.all([
+              storage.getExecConfig(),
+              storage.getOnboarding()
+            ]);
+
+            const hasRiskChange = typeof payload.riskAcknowledged === 'boolean';
+            const hasGreetingChange = typeof payload.bossGreetingConfirmed === 'boolean';
+            const hasDisclaimerChange = typeof payload.disclaimerAccepted === 'boolean';
+            const hasGuideChange = typeof payload.guideViewed === 'boolean';
+            const hasCompletedChange = typeof payload.completed === 'boolean';
+
+            const nextDisclaimerAccepted = hasDisclaimerChange
+              ? payload.disclaimerAccepted
+              : currentOnboarding.disclaimerAccepted;
+
+            // 后端强顺序门禁：必须先同意免责声明，才允许确认已看完使用说明
+            if (payload.guideViewed === true && !nextDisclaimerAccepted) {
+              return fail('请先阅读并同意免责声明后再确认使用说明');
+            }
+
+            const nextGuideViewed = nextDisclaimerAccepted
+              ? hasGuideChange
+                ? payload.guideViewed
+                : currentOnboarding.guideViewed
+              : false;
+
             const nextCfgInput = { ...currentCfg };
-            if (typeof payload.riskAcknowledged === 'boolean') {
+            if (hasRiskChange) {
               nextCfgInput.riskAcknowledged = payload.riskAcknowledged;
             }
-            if (typeof payload.bossGreetingConfirmed === 'boolean') {
+            if (hasGreetingChange) {
               nextCfgInput.bossGreetingConfirmed = payload.bossGreetingConfirmed;
             }
-            const execConfig = await storage.saveExecConfig(nextCfgInput);
-            const completed =
-              typeof payload.completed === 'boolean'
-                ? payload.completed
-                : Boolean(execConfig.riskAcknowledged && execConfig.bossGreetingConfirmed);
+            const execConfig =
+              hasRiskChange || hasGreetingChange
+                ? await storage.saveExecConfig(nextCfgInput)
+                : currentCfg;
+
+            const now = nowFn();
+            const nextCompleted = hasCompletedChange
+              ? payload.completed
+              : hasRiskChange || hasGreetingChange
+                ? Boolean(execConfig.riskAcknowledged && execConfig.bossGreetingConfirmed)
+                : currentOnboarding.completed;
+
             const onboarding = await storage.saveOnboarding({
-              completed,
-              completedAt: completed ? nowFn() : null
+              completed: nextCompleted,
+              completedAt: nextCompleted ? currentOnboarding.completedAt || now : null,
+              disclaimerAccepted: nextDisclaimerAccepted,
+              disclaimerAcceptedAt: nextDisclaimerAccepted
+                ? currentOnboarding.disclaimerAcceptedAt || now
+                : null,
+              guideViewed: nextGuideViewed,
+              guideViewedAt: nextGuideViewed ? currentOnboarding.guideViewedAt || now : null
             });
+
+            const invalidateSession =
+              (hasRiskChange || hasGreetingChange) && !execConfig.masterEnabled;
+            if (invalidateSession) {
+              await storage.saveSession(null);
+            }
+
+            if (nextDisclaimerAccepted && !currentOnboarding.disclaimerAccepted) {
+              await appendLogInternal({
+                level: 'info',
+                event: 'onboarding_disclaimer_accepted',
+                reason: '用户已阅读并同意首次使用免责声明'
+              });
+            }
+            if (nextGuideViewed && !currentOnboarding.guideViewed) {
+              await appendLogInternal({
+                level: 'info',
+                event: 'onboarding_guide_completed',
+                reason: '用户已完整查看使用说明与免责声明，解锁插件正式使用'
+              });
+            }
 
             const evtPayload = {
               reason: 'onboarding_updated',
               execConfig,
               onboarding,
-              invalidateSession: !execConfig.masterEnabled
+              invalidateSession
             };
             await broadcastToBossTabs(MSG.EVT_CONFIG_UPDATED, evtPayload);
             await broadcastRuntimeEvent(MSG.EVT_CONFIG_UPDATED, evtPayload);

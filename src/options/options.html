@@ -3,492 +3,664 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>BOSS 求职辅助助手 - 规则与系统设置</title>
+  <title>点击沟通Bot - 规则与系统设置</title>
+  <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
-  <div class="opt-page">
-    <header class="opt-header">
-      <div class="opt-header-main">
-        <div class="opt-brand">
-          <span class="opt-brand-mark" aria-hidden="true"></span>
+  <div class="opt-page" id="opt-page">
+    <div class="opt-shell">
+      <!-- 宽屏左侧固定目录导航 / 窄屏自动折叠为顶部紧凑栏 -->
+      <aside class="opt-sidebar" aria-label="规则设置导航与状态">
+        <div class="opt-sb-top">
+          <div class="opt-brand">
+            <span class="opt-brand-mark" aria-hidden="true"></span>
+            <div class="opt-brand-text">
+              <h1 class="opt-title">点击沟通Bot</h1>
+              <p class="opt-subtitle">规则与系统设置</p>
+            </div>
+          </div>
+
+          <div class="opt-sb-quick-actions">
+            <button type="button" class="btn btn-outline btn-xs opt-action-btn" id="btn-open-guide" title="查看设置页使用说明" aria-label="使用说明">
+              <svg class="opt-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+              </svg>
+              <span class="opt-action-label">使用说明</span>
+            </button>
+            <button type="button" class="btn btn-outline btn-xs opt-action-btn" id="btn-toggle-theme" title="切换浅色或深色主题" aria-label="切换深色模式">
+              <svg class="opt-svg" id="theme-icon-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+              </svg>
+              <svg class="opt-svg" id="theme-icon-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                <circle cx="12" cy="12" r="5"></circle>
+                <line x1="12" y1="1" x2="12" y2="3"></line>
+                <line x1="12" y1="21" x2="12" y2="23"></line>
+                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+                <line x1="1" y1="12" x2="3" y2="12"></line>
+                <line x1="21" y1="12" x2="23" y2="12"></line>
+                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+              </svg>
+              <span class="opt-action-label" id="theme-toggle-text">深色模式</span>
+            </button>
+          </div>
+        </div>
+
+        <nav class="opt-nav" id="opt-nav" aria-label="设置分区导航">
+          <a href="#sec-weights" class="opt-nav-item is-active" data-sec="sec-weights">
+            <span class="opt-nav-label">1. 权重与阈值</span>
+            <span class="dirty-dot" data-dirty-for="sec-weights" aria-hidden="true"></span>
+          </a>
+          <a href="#sec-rules" class="opt-nav-item" data-sec="sec-rules">
+            <span class="opt-nav-label">2. 必需与排除</span>
+            <span class="dirty-dot" data-dirty-for="sec-rules" aria-hidden="true"></span>
+          </a>
+          <a href="#sec-aliases" class="opt-nav-item" data-sec="sec-aliases">
+            <span class="opt-nav-label">3. 规则词典别名</span>
+            <span class="dirty-dot" data-dirty-for="sec-aliases" aria-hidden="true"></span>
+          </a>
+          <a href="#sec-exec" class="opt-nav-item" data-sec="sec-exec">
+            <span class="opt-nav-label">4. 执行限额与高级</span>
+            <span class="dirty-dot" data-dirty-for="sec-exec" aria-hidden="true"></span>
+          </a>
+          <a href="#sec-data" class="opt-nav-item" data-sec="sec-data">
+            <span class="opt-nav-label">5. 备份与安全清理</span>
+          </a>
+        </nav>
+
+        <div class="opt-sb-status">
+          <button type="button" class="validation-pill is-valid" id="opt-validation-pill" title="实时规则校验状态">
+            <span class="validation-dot" aria-hidden="true"></span>
+            <span id="opt-validation-text">配置无冲突</span>
+          </button>
+
+          <div class="opt-meta-group">
+            <span class="meta-pill" id="opt-version">v-</span>
+            <span class="meta-pill" id="opt-master-pill">总开关：关闭</span>
+            <span class="meta-pill" id="opt-profile-pill">求职条件：待确认</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 右侧主配置区 -->
+      <div class="opt-workspace">
+        <header class="opt-hero">
           <div>
-            <h1 class="opt-title">BOSS 求职辅助助手 · 规则与系统设置</h1>
-            <p class="opt-subtitle">零 AI 纯本地确定性规则引擎 · 所有配置均仅存储在本机浏览器</p>
+            <h2 class="opt-hero-title">规则引擎与系统配置</h2>
+            <p class="opt-hero-sub">本地规则筛选与隐私保护 · 所有配置与台账均仅存储在本机浏览器，不上传任何账号与求职信息</p>
           </div>
-        </div>
-        <div class="opt-header-meta">
-          <span class="meta-pill" id="opt-version">v-</span>
-          <span class="meta-pill" id="opt-master-pill">总开关：关闭</span>
-          <span class="meta-pill" id="opt-profile-pill">求职条件：待确认</span>
-        </div>
-      </div>
-      <nav class="opt-nav" aria-label="设置分区导航">
-        <a href="#sec-weights">权重与阈值</a>
-        <a href="#sec-rules">必需与排除</a>
-        <a href="#sec-aliases">规则词典别名</a>
-        <a href="#sec-exec">执行限额与回复率</a>
-        <a href="#sec-data">备份与安全清理</a>
-      </nav>
-    </header>
+          <span class="badge badge-teal">本地零上传 · 确定性评分</span>
+        </header>
 
-    <main class="opt-main">
-      <!-- 冲突校验告警区 -->
-      <section class="conflict-banner" id="opt-conflict-banner" role="alert" hidden>
-        <strong class="conflict-title">规则校验未通过，请先修正以下冲突：</strong>
-        <ul class="conflict-list" id="opt-conflict-list"></ul>
-      </section>
+        <main class="opt-main">
+          <!-- 冲突校验告警区（点击冲突项联动定位并柔和脉冲高亮） -->
+          <section class="conflict-banner" id="opt-conflict-banner" role="alert" hidden>
+            <div class="conflict-head">
+              <svg class="opt-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                <line x1="12" y1="9" x2="12" y2="13"></line>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+              </svg>
+              <strong class="conflict-title">规则校验未通过，请点击以下冲突项快速定位修正：</strong>
+            </div>
+            <ul class="conflict-list" id="opt-conflict-list"></ul>
+          </section>
 
-      <!-- 1. 6 维权重与阈值 -->
-      <section class="opt-card" id="sec-weights">
-        <div class="sec-head">
-          <div>
-            <h2 class="sec-title">1. 六维匹配权重与双阈值</h2>
-            <p class="sec-desc">系统会自动将六项权重归一化为 100% 进行加权计分；禁止全部设为 0。</p>
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" id="btn-reset-weights">恢复默认权重</button>
-        </div>
-
-        <div class="weights-grid">
-          <div class="weight-item">
-            <div class="weight-head">
-              <div class="label-with-tip">
-                <label for="w-position">岗位名称匹配</label>
-                <button type="button" class="help-tip" data-tip="岗位标题与目标岗位关键词的匹配权重，数值越高该维度占比越大。例如：看重岗名精准命中可调高至 35，系统自动按六项总和归一化。" aria-label="岗位名称匹配权重说明">?</button>
+          <!-- 1. 6 维权重与阈值 -->
+          <section class="opt-card" id="sec-weights">
+            <div class="sec-head">
+              <div>
+                <h2 class="sec-title">1. 六维匹配权重与双阈值</h2>
+                <p class="sec-desc">系统会自动将六项权重归一化为 100% 进行加权计分；支持一键切换常用求职策略预设，禁止全部设为 0。</p>
               </div>
-              <span class="weight-pct" id="wp-position">20.0%</span>
-            </div>
-            <input type="number" class="input" id="w-position" min="0" max="100" step="1">
-          </div>
-          <div class="weight-item">
-            <div class="weight-head">
-              <div class="label-with-tip">
-                <label for="w-city">期望城市匹配</label>
-                <button type="button" class="help-tip" data-tip="职位所在城市与期望城市的匹配权重，未填期望城市时不参与降分。例如：仅接受本地办公可调高至 20；全国看机会可设为 0。" aria-label="期望城市匹配权重说明">?</button>
+              <div class="preset-pills" role="group" aria-label="六维权重策略预设">
+                <button type="button" class="btn btn-soft btn-xs" id="btn-reset-weights" data-preset="balanced">均衡默认</button>
+                <button type="button" class="btn btn-outline btn-xs" id="btn-preset-tech" data-preset="tech">技术栈优先</button>
+                <button type="button" class="btn btn-outline btn-xs" id="btn-preset-strict-title" data-preset="strictTitle">精准卡岗名</button>
               </div>
-              <span class="weight-pct" id="wp-city">10.0%</span>
             </div>
-            <input type="number" class="input" id="w-city" min="0" max="100" step="1">
-          </div>
-          <div class="weight-item">
-            <div class="weight-head">
-              <div class="label-with-tip">
-                <label for="w-salary">薪资区间匹配</label>
-                <button type="button" class="help-tip" data-tip="岗位月薪区间与个人期望月薪的匹配权重，支持年薪与 13~16 薪自动折算。例如：对薪资敏感可调高至 25，面议岗位按未知不盲给满分。" aria-label="薪资区间匹配权重说明">?</button>
+
+            <!-- 六色堆叠占比彩条 + 六色图例 -->
+            <div class="stacked-bar-wrap">
+              <div class="stacked-bar" id="weight-stacked-bar" role="img" aria-label="六维权重实时占比条">
+                <div class="stacked-seg seg-position" data-seg="position" style="width: 20%"></div>
+                <div class="stacked-seg seg-city" data-seg="city" style="width: 10%"></div>
+                <div class="stacked-seg seg-salary" data-seg="salary" style="width: 15%"></div>
+                <div class="stacked-seg seg-skills" data-seg="skills" style="width: 30%"></div>
+                <div class="stacked-seg seg-experience" data-seg="experience" style="width: 15%"></div>
+                <div class="stacked-seg seg-education" data-seg="education" style="width: 10%"></div>
               </div>
-              <span class="weight-pct" id="wp-salary">15.0%</span>
-            </div>
-            <input type="number" class="input" id="w-salary" min="0" max="100" step="1">
-          </div>
-          <div class="weight-item">
-            <div class="weight-head">
-              <div class="label-with-tip">
-                <label for="w-skills">核心技能匹配</label>
-                <button type="button" class="help-tip" data-tip="岗位标题、标签与职责命中您核心技能词的权重（默认最高 30）。例如：技术栈驱动型岗位建议保持 30~40，职能岗可适当调低至 15。" aria-label="核心技能匹配权重说明">?</button>
+              <div class="stacked-legend" id="weight-stacked-legend">
+                <span class="sl-item"><i class="sl-dot seg-position"></i>岗位 <strong id="wl-position">20.0%</strong></span>
+                <span class="sl-item"><i class="sl-dot seg-city"></i>城市 <strong id="wl-city">10.0%</strong></span>
+                <span class="sl-item"><i class="sl-dot seg-salary"></i>薪资 <strong id="wl-salary">15.0%</strong></span>
+                <span class="sl-item"><i class="sl-dot seg-skills"></i>技能 <strong id="wl-skills">30.0%</strong></span>
+                <span class="sl-item"><i class="sl-dot seg-experience"></i>经验 <strong id="wl-experience">15.0%</strong></span>
+                <span class="sl-item"><i class="sl-dot seg-education"></i>学历 <strong id="wl-education">10.0%</strong></span>
               </div>
-              <span class="weight-pct" id="wp-skills">30.0%</span>
             </div>
-            <input type="number" class="input" id="w-skills" min="0" max="100" step="1">
-          </div>
-          <div class="weight-item">
-            <div class="weight-head">
-              <div class="label-with-tip">
-                <label for="w-experience">工作经验匹配</label>
-                <button type="button" class="help-tip" data-tip="个人工作年限满足岗位经验要求的权重，求职条件未填年限时按不限跳过。例如：应届生或跨行求职可调低至 5，资深社招可保持 15。" aria-label="工作经验匹配权重说明">?</button>
+
+            <div class="weights-grid" id="weights-grid">
+              <div class="weight-item" data-dim-card="position">
+                <div class="weight-head">
+                  <div class="label-with-tip">
+                    <span class="weight-color-dot seg-position" aria-hidden="true"></span>
+                    <label for="w-position">岗位名称匹配</label>
+                    <button type="button" class="help-tip" data-tip="岗位标题与目标岗位关键词的匹配权重，数值越高该维度占比越大。例如：看重岗名精准命中可调高至 35，系统自动按六项总和归一化。" aria-label="岗位名称匹配权重说明">?</button>
+                  </div>
+                  <span class="weight-pct" id="wp-position">20.0%</span>
+                </div>
+                <div class="weight-controls">
+                  <input type="range" class="weight-range range-position" id="wr-position" data-weight-range="position" min="0" max="100" step="1" value="20" aria-label="岗位名称匹配权重滑块">
+                  <input type="number" class="input input-sm weight-num" id="w-position" min="0" max="100" step="1">
+                </div>
               </div>
-              <span class="weight-pct" id="wp-experience">15.0%</span>
-            </div>
-            <input type="number" class="input" id="w-experience" min="0" max="100" step="1">
-          </div>
-          <div class="weight-item">
-            <div class="weight-head">
-              <div class="label-with-tip">
-                <label for="w-education">学历要求匹配</label>
-                <button type="button" class="help-tip" data-tip="个人最高学历满足岗位学历门槛的权重，选「不限」时不参与扣分。例如：学历优势明显可保留 10，若不在意该维度可设为 0。" aria-label="学历要求匹配权重说明">?</button>
+
+              <div class="weight-item" data-dim-card="city">
+                <div class="weight-head">
+                  <div class="label-with-tip">
+                    <span class="weight-color-dot seg-city" aria-hidden="true"></span>
+                    <label for="w-city">期望城市匹配</label>
+                    <button type="button" class="help-tip" data-tip="职位所在城市与期望城市的匹配权重，未填期望城市时不参与降分。例如：仅接受本地办公可调高至 20；全国看机会可设为 0。" aria-label="期望城市匹配权重说明">?</button>
+                  </div>
+                  <span class="weight-pct" id="wp-city">10.0%</span>
+                </div>
+                <div class="weight-controls">
+                  <input type="range" class="weight-range range-city" id="wr-city" data-weight-range="city" min="0" max="100" step="1" value="10" aria-label="期望城市匹配权重滑块">
+                  <input type="number" class="input input-sm weight-num" id="w-city" min="0" max="100" step="1">
+                </div>
               </div>
-              <span class="weight-pct" id="wp-education">10.0%</span>
-            </div>
-            <input type="number" class="input" id="w-education" min="0" max="100" step="1">
-          </div>
-        </div>
 
-        <div class="weight-summary" id="weight-sum-hint">当前权重总和：100（已自动按比例归一化）</div>
-
-        <div class="grid-3 mt-14">
-          <div class="field">
-            <div class="label-with-tip">
-              <label class="field-label" for="th-candidate">候选最低分 (0~100)</label>
-              <button type="button" class="help-tip" data-tip="区分「直接跳过」与「人工候选」的分界线，低于此分直接标为已跳过。例如：设为 55 时，48 分岗位直接跳过，62 分岗位标为候选供人工决定。" aria-label="候选最低分说明">?</button>
-            </div>
-            <input type="number" class="input" id="th-candidate" min="0" max="100" step="1">
-            <span class="field-hint">默认 55，低于此分直接跳过。</span>
-          </div>
-          <div class="field">
-            <div class="label-with-tip">
-              <label class="field-label" for="th-autosend">自动沟通最低分 (0~100)</label>
-              <button type="button" class="help-tip" data-tip="允许自动点击「立即沟通」的综合分门槛，必须大于等于候选最低分。例如：设为 75 表示只向 75 分及以上的高匹配岗位自动打招呼。" aria-label="自动沟通最低分说明">?</button>
-            </div>
-            <input type="number" class="input" id="th-autosend" min="0" max="100" step="1">
-            <span class="field-hint">默认 70，必须大于等于候选最低分。</span>
-          </div>
-          <div class="field">
-            <div class="label-with-tip">
-              <label class="field-label" for="th-completeness">详情最低完整度 (%)</label>
-              <button type="button" class="help-tip" data-tip="要求岗位信息字段齐全度的最低比例（职位描述占 35%），过低时不自动盲发。例如：设为 70% 时，仅有标题和公司但缺职责的岗位（65%）会标待确认。" aria-label="详情最低完整度说明">?</button>
-            </div>
-            <input type="number" class="input" id="th-completeness" min="0" max="100" step="1">
-            <span class="field-hint">默认 70%，信息过少不自动发送。</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- 2. 必需项与排除项 -->
-      <section class="opt-card" id="sec-rules">
-        <div class="sec-head">
-          <div>
-            <h2 class="sec-title">2. 必需项与排除项（排除项拥有最高优先级）</h2>
-            <p class="sec-desc">命中任一排除项直接跳过；必需项缺失详情时标记为「需人工确认」绝不盲发。</p>
-          </div>
-        </div>
-
-        <div class="sub-block">
-          <h3 class="sub-title">必需满足条件</h3>
-          <div class="check-grid">
-            <div class="check-tip-row">
-              <label class="check-item"><input type="checkbox" id="req-position"><span>必须命中目标岗位</span></label>
-              <button type="button" class="help-tip" data-tip="勾选后，职位标题必须命中至少一个目标岗位词（或允许的别名），否则即使总分高也会跳过。例如：目标填「AI算法」，可防止纯运维岗因技能词重叠被误投。" aria-label="必须命中目标岗位说明">?</button>
-            </div>
-            <div class="check-tip-row">
-              <label class="check-item"><input type="checkbox" id="req-city"><span>必须命中期望城市</span></label>
-              <button type="button" class="help-tip" data-tip="勾选后，职位必须在期望城市列表内（若已勾选接受远程，远程岗也算满足）。例如：期望填「成都」，上海的普通驻场岗位会直接跳过。" aria-label="必须命中期望城市说明">?</button>
-            </div>
-            <div class="check-tip-row">
-              <label class="check-item"><input type="checkbox" id="req-salary"><span>必须满足期望薪资</span></label>
-              <button type="button" class="help-tip" data-tip="勾选后，岗位月薪上限必须达到您的期望最低月薪，薪资不足直接跳过。例如：期望最低 25K，遇到 15-20K 的岗位即使其他全满分也不会自动打招呼。" aria-label="必须满足期望薪资说明">?</button>
-            </div>
-            <div class="check-tip-row">
-              <label class="check-item"><input type="checkbox" id="req-experience"><span>必须满足经验要求</span></label>
-              <button type="button" class="help-tip" data-tip="勾选后，您的工作年限必须满足岗位最低经验要求（经验不限视为满足）。例如：您填 2 年经验，要求「5-10年」的岗位会被直接过滤。" aria-label="必须满足经验要求说明">?</button>
-            </div>
-            <div class="check-tip-row">
-              <label class="check-item"><input type="checkbox" id="req-education"><span>必须满足学历要求</span></label>
-              <button type="button" class="help-tip" data-tip="勾选后，个人最高学历必须大于等于岗位学历要求（学历不限视为满足）。例如：本人本科时，要求「硕士」或「博士」的岗位将被自动跳过。" aria-label="必须满足学历要求说明">?</button>
-            </div>
-            <div class="check-tip-row">
-              <label class="check-item"><input type="checkbox" id="req-strict-missing"><span>严格缺失策略（必需项字段缺失时标「待确认」不盲发）</span></label>
-              <button type="button" class="help-tip" data-tip="勾选后，当必需项对应字段缺失（如薪资面议、缺职责描述）时标为「待确认」而不直接拒或盲发。例如：要求必备技能「PyTorch」但 JD 未加载出正文时，安全标待确认。" aria-label="严格缺失策略说明">?</button>
-            </div>
-          </div>
-          <div class="field mt-10">
-            <div class="label-with-tip">
-              <label class="field-label" for="req-skills">必备核心技能（逗号分隔，职位必须全部命中）</label>
-              <button type="button" class="help-tip" data-tip="填写硬性必备技能，职位必须同时命中这里列出的每一项技能才允许通过。例如：填「Python, PyTorch」，只写 Java 的岗位会直接淘汰（注意不可与排除词冲突）。" aria-label="必备核心技能说明">?</button>
-            </div>
-            <input type="text" class="input" id="req-skills" placeholder="例如：Python, PyTorch（留空表示不强制单技能）">
-          </div>
-        </div>
-
-        <div class="sub-block mt-14">
-          <h3 class="sub-title">硬性排除规则</h3>
-          <div class="grid-2">
-            <div class="field">
-              <div class="label-with-tip">
-                <label class="field-label" for="exc-title">排除职位标题词</label>
-                <button type="button" class="help-tip" data-tip="职位标题命中任意关键词即刻排除（最高优先级，高于任何高分）。例如：填「销售, 客服, 售前」，标题含「AI售前顾问」会直接被排除。" aria-label="排除职位标题词说明">?</button>
+              <div class="weight-item" data-dim-card="salary">
+                <div class="weight-head">
+                  <div class="label-with-tip">
+                    <span class="weight-color-dot seg-salary" aria-hidden="true"></span>
+                    <label for="w-salary">薪资区间匹配</label>
+                    <button type="button" class="help-tip" data-tip="岗位月薪区间与个人期望月薪的匹配权重，支持年薪与 13~16 薪自动折算。例如：对薪资敏感可调高至 25，面议岗位按未知不盲给满分。" aria-label="薪资区间匹配权重说明">?</button>
+                  </div>
+                  <span class="weight-pct" id="wp-salary">15.0%</span>
+                </div>
+                <div class="weight-controls">
+                  <input type="range" class="weight-range range-salary" id="wr-salary" data-weight-range="salary" min="0" max="100" step="1" value="15" aria-label="薪资区间匹配权重滑块">
+                  <input type="number" class="input input-sm weight-num" id="w-salary" min="0" max="100" step="1">
+                </div>
               </div>
-              <input type="text" class="input" id="exc-title" placeholder="例如：销售, 客服, 教培">
-            </div>
-            <div class="field">
-              <div class="label-with-tip">
-                <label class="field-label" for="exc-company">排除公司名称词</label>
-                <button type="button" class="help-tip" data-tip="公司名命中黑名单词时直接屏蔽，避免误投不考虑的企业或前东家。例如：填「某外包科技, 劳务派遣」，匹配到这些字样的公司全部自动跳过。" aria-label="排除公司名称词说明">?</button>
+
+              <div class="weight-item" data-dim-card="skills">
+                <div class="weight-head">
+                  <div class="label-with-tip">
+                    <span class="weight-color-dot seg-skills" aria-hidden="true"></span>
+                    <label for="w-skills">核心技能匹配</label>
+                    <button type="button" class="help-tip" data-tip="岗位标题、标签与职责命中您核心技能词的权重（默认最高 30）。例如：技术栈驱动型岗位建议保持 30~40，职能岗可适当调低至 15。" aria-label="核心技能匹配权重说明">?</button>
+                  </div>
+                  <span class="weight-pct" id="wp-skills">30.0%</span>
+                </div>
+                <div class="weight-controls">
+                  <input type="range" class="weight-range range-skills" id="wr-skills" data-weight-range="skills" min="0" max="100" step="1" value="30" aria-label="核心技能匹配权重滑块">
+                  <input type="number" class="input input-sm weight-num" id="w-skills" min="0" max="100" step="1">
+                </div>
               </div>
-              <input type="text" class="input" id="exc-company" placeholder="例如：外包公司A, 某劳务派遣">
-            </div>
-            <div class="field">
-              <div class="label-with-tip">
-                <label class="field-label" for="exc-desc">排除职责/描述词</label>
-                <button type="button" class="help-tip" data-tip="岗位标签或 JD 正文出现指定雷区词时直接排除。例如：填「大小周, 驻场, 接受长期出差」，JD 中提到「实行大小周」即刻过滤。" aria-label="排除职责描述词说明">?</button>
+
+              <div class="weight-item" data-dim-card="experience">
+                <div class="weight-head">
+                  <div class="label-with-tip">
+                    <span class="weight-color-dot seg-experience" aria-hidden="true"></span>
+                    <label for="w-experience">工作经验匹配</label>
+                    <button type="button" class="help-tip" data-tip="个人工作年限满足岗位经验要求的权重，求职条件未填年限时按不限跳过。例如：应届生或跨行求职可调低至 5，资深社招可保持 15。" aria-label="工作经验匹配权重说明">?</button>
+                  </div>
+                  <span class="weight-pct" id="wp-experience">15.0%</span>
+                </div>
+                <div class="weight-controls">
+                  <input type="range" class="weight-range range-experience" id="wr-experience" data-weight-range="experience" min="0" max="100" step="1" value="15" aria-label="工作经验匹配权重滑块">
+                  <input type="number" class="input input-sm weight-num" id="w-experience" min="0" max="100" step="1">
+                </div>
               </div>
-              <input type="text" class="input" id="exc-desc" placeholder="例如：大小周, 驻场, 接受出差半年">
-            </div>
-            <div class="field">
-              <div class="label-with-tip">
-                <label class="field-label" for="exc-cities">排除城市</label>
-                <button type="button" class="help-tip" data-tip="明确不考虑的工作城市列表（逗号分隔），不可与求职条件中的期望城市重叠。例如：填「东莞, 惠州」，命中该城市的岗位全部排除。" aria-label="排除城市说明">?</button>
+
+              <div class="weight-item" data-dim-card="education">
+                <div class="weight-head">
+                  <div class="label-with-tip">
+                    <span class="weight-color-dot seg-education" aria-hidden="true"></span>
+                    <label for="w-education">学历要求匹配</label>
+                    <button type="button" class="help-tip" data-tip="个人最高学历满足岗位学历门槛的权重，选「不限」时不参与扣分。例如：学历优势明显可保留 10，若不在意该维度可设为 0。" aria-label="学历要求匹配权重说明">?</button>
+                  </div>
+                  <span class="weight-pct" id="wp-education">10.0%</span>
+                </div>
+                <div class="weight-controls">
+                  <input type="range" class="weight-range range-education" id="wr-education" data-weight-range="education" min="0" max="100" step="1" value="10" aria-label="学历要求匹配权重滑块">
+                  <input type="number" class="input input-sm weight-num" id="w-education" min="0" max="100" step="1">
+                </div>
               </div>
-              <input type="text" class="input" id="exc-cities" placeholder="例如：某不考虑城市">
             </div>
-            <div class="field">
-              <div class="label-with-tip">
-                <label class="field-label" for="exc-min-salary">最低月薪底线 (K，0 表示不限)</label>
-                <button type="button" class="help-tip" data-tip="一票否决的薪资红线（单位 K），岗位月薪上限低于此值即直接排除，填 0 关闭。例如：填 15 时，标价「10-14K」的岗位会直接标已排除。" aria-label="最低月薪底线说明">?</button>
+
+            <div class="weight-summary" id="weight-sum-hint">当前权重总和：100（已自动按比例归一化）</div>
+
+            <div class="grid-3 mt-14" id="thresholds-group">
+              <div class="field">
+                <div class="label-with-tip">
+                  <label class="field-label" for="th-candidate">候选最低分 (0~100)</label>
+                  <button type="button" class="help-tip" data-tip="区分「直接跳过」与「人工候选」的分界线，低于此分直接标为已跳过。例如：设为 55 时，48 分岗位直接跳过，62 分岗位标为候选供人工决定。" aria-label="候选最低分说明">?</button>
+                </div>
+                <input type="number" class="input" id="th-candidate" min="0" max="100" step="1">
+                <span class="field-hint">默认 55，低于此分直接跳过。</span>
               </div>
-              <input type="number" class="input" id="exc-min-salary" min="0" max="500" step="1">
-              <span class="field-hint">岗位薪资上限低于此底线将直接排除。</span>
-            </div>
-            <div class="field">
-              <div class="label-with-tip">
-                <label class="field-label" for="exc-work-modes">排除工作方式</label>
-                <button type="button" class="help-tip" data-tip="排除不希望投递的雇佣或办公类型，可选 兼职 / 实习 / 外包 / 远程。例如：社招全职求职保持默认「兼职, 实习, 外包」；找实习生时请删掉「实习」。" aria-label="排除工作方式说明">?</button>
+              <div class="field">
+                <div class="label-with-tip">
+                  <label class="field-label" for="th-autosend">自动沟通最低分 (0~100)</label>
+                  <button type="button" class="help-tip" data-tip="允许自动点击「立即沟通」的综合分门槛，必须大于等于候选最低分。例如：设为 75 表示只向 75 分及以上的高匹配岗位自动打招呼。" aria-label="自动沟通最低分说明">?</button>
+                </div>
+                <input type="number" class="input" id="th-autosend" min="0" max="100" step="1">
+                <span class="field-hint">默认 70，必须大于等于候选最低分。</span>
               </div>
-              <input type="text" class="input" id="exc-work-modes" placeholder="默认：兼职, 实习, 外包">
+              <div class="field">
+                <div class="label-with-tip">
+                  <label class="field-label" for="th-completeness">详情最低完整度 (%)</label>
+                  <button type="button" class="help-tip" data-tip="要求岗位信息字段齐全度的最低比例（职位描述占 35%），过低时不自动盲发。例如：设为 70% 时，仅有标题和公司但缺职责的岗位（65%）会标待确认。" aria-label="详情最低完整度说明">?</button>
+                </div>
+                <input type="number" class="input" id="th-completeness" min="0" max="100" step="1">
+                <span class="field-hint">默认 70%，信息过少不自动发送。</span>
+              </div>
             </div>
-          </div>
-        </div>
-      </section>
+          </section>
 
-      <!-- 3. 自定义规则词典别名 -->
-      <section class="opt-card" id="sec-aliases">
-        <div class="sec-head">
-          <div>
-            <h2 class="sec-title">3. 自定义规则词典别名</h2>
-            <p class="sec-desc">扩展本地静态词典，每行一条，格式为 <code>标准词=别名1,别名2</code>。</p>
-          </div>
-        </div>
-
-        <div class="sub-block mb-12">
-          <div class="check-tip-row">
-            <label class="check-item">
-              <input type="checkbox" id="rule-builtin-pos-aliases">
-              <span>启用内置岗位同义词展开（默认开启；关闭后仅按您填写的岗位词与下方自定义岗位别名精确匹配）</span>
-            </label>
-            <button type="button" class="help-tip" data-tip="控制是否自动加载内置岗位同义词表。例如：您填目标岗位「AI算法工程师」，开启时会同时匹配「算法工程师/机器学习算法」；关闭后仅精确匹配您手填的词及下方自定义岗位别名。" aria-label="启用内置岗位同义词展开说明">?</button>
-          </div>
-        </div>
-
-        <div class="grid-3">
-          <div class="field">
-            <div class="label-with-tip">
-              <label class="field-label" for="alias-positions">岗位别名</label>
-              <button type="button" class="help-tip" data-tip="自定义岗位同义词映射，每行一条「标准词=别名1,别名2」。例如：写「AI算法工程师=大模型算法,LLM算法」，目标填前者时也会给后者标题高分。" aria-label="岗位别名说明">?</button>
+          <!-- 2. 必需项与排除项 -->
+          <section class="opt-card" id="sec-rules">
+            <div class="sec-head">
+              <div>
+                <h2 class="sec-title">2. 必需项与排除项（排除项拥有最高优先级）</h2>
+                <p class="sec-desc">命中任一排除项直接跳过；必需项缺失详情时标记为「需人工确认」绝不盲发。</p>
+              </div>
             </div>
-            <textarea class="textarea" id="alias-positions" rows="5" placeholder="AI算法工程师=大模型算法,LLM算法&#10;后端开发工程师=服务端开发,Java后台"></textarea>
-          </div>
-          <div class="field">
-            <div class="label-with-tip">
-              <label class="field-label" for="alias-skills">技能别名</label>
-              <button type="button" class="help-tip" data-tip="自定义技能同义词或缩写映射，每行一条「标准词=别名1,别名2」。例如：写「大模型=LLM,AIGC,大语言模型」，JD 只写了 LLM 也能算命中「大模型」。" aria-label="技能别名说明">?</button>
-            </div>
-            <textarea class="textarea" id="alias-skills" rows="5" placeholder="大模型=LLM,AIGC,大语言模型&#10;Kubernetes=K8s,容器编排"></textarea>
-          </div>
-          <div class="field">
-            <div class="label-with-tip">
-              <label class="field-label" for="alias-cities">城市别名</label>
-              <button type="button" class="help-tip" data-tip="自定义城市简称或片区归属映射，每行一条「标准城市=别名1,别名2」。例如：写「成都=蓉城,高新区」，页面仅标「高新区」时也能归类为成都。" aria-label="城市别名说明">?</button>
-            </div>
-            <textarea class="textarea" id="alias-cities" rows="5" placeholder="成都=蓉城,高新区&#10;上海=魔都"></textarea>
-          </div>
-        </div>
 
-        <div class="sec-footer">
-          <span class="sec-footer-note">保存规则后将自动校验冲突，并使旧运行会话失效以确保最新规则生效。</span>
-          <button type="button" class="btn btn-primary" id="btn-save-rules">保存匹配规则</button>
-        </div>
-      </section>
-
-      <!-- 4. 执行限额与回复率设置 -->
-      <section class="opt-card" id="sec-exec">
-        <div class="sec-head">
-          <div>
-            <h2 class="sec-title">4. 执行限额、安全策略与回复率设置</h2>
-            <p class="sec-desc">系统强制执行硬性安全护栏：每日最多 300 次、随机冷却间隔不得低于 20.0 秒。</p>
-          </div>
-        </div>
-
-        <div class="grid-3">
-          <div class="field">
-            <div class="label-with-tip">
-              <label class="field-label" for="cfg-daily-limit">每日最大沟通数 (1~300)</label>
-              <button type="button" class="help-tip" data-tip="每天（按本地日期 00:00 重置）最多自动打招呼的次数，系统硬上限 300。例如：新号或保守求职建议设为 50~100，达到上限立即自动停止。" aria-label="每日最大沟通数说明">?</button>
+            <div class="sub-block">
+              <h3 class="sub-title">必需满足条件</h3>
+              <div class="check-grid">
+                <div class="check-tip-row">
+                  <label class="check-item"><input type="checkbox" id="req-position"><span>必须命中目标岗位</span></label>
+                  <button type="button" class="help-tip" data-tip="勾选后，职位标题必须命中至少一个目标岗位词（或允许的别名），否则即使总分高也会跳过。例如：目标填「AI算法」，可防止纯运维岗因技能词重叠被误投。" aria-label="必须命中目标岗位说明">?</button>
+                </div>
+                <div class="check-tip-row">
+                  <label class="check-item"><input type="checkbox" id="req-city"><span>必须命中期望城市</span></label>
+                  <button type="button" class="help-tip" data-tip="勾选后，职位必须在期望城市列表内（若已勾选接受远程，远程岗也算满足）。例如：期望填「成都」，上海的普通驻场岗位会直接跳过。" aria-label="必须命中期望城市说明">?</button>
+                </div>
+                <div class="check-tip-row">
+                  <label class="check-item"><input type="checkbox" id="req-salary"><span>必须满足期望薪资</span></label>
+                  <button type="button" class="help-tip" data-tip="勾选后，岗位月薪上限必须达到您的期望最低月薪，薪资不足直接跳过。例如：期望最低 25K，遇到 15-20K 的岗位即使其他全满分也不会自动打招呼。" aria-label="必须满足期望薪资说明">?</button>
+                </div>
+                <div class="check-tip-row">
+                  <label class="check-item"><input type="checkbox" id="req-experience"><span>必须满足经验要求</span></label>
+                  <button type="button" class="help-tip" data-tip="勾选后，您的工作年限必须满足岗位最低经验要求（经验不限视为满足）。例如：您填 2 年经验，要求「5-10年」的岗位会被直接过滤。" aria-label="必须满足经验要求说明">?</button>
+                </div>
+                <div class="check-tip-row">
+                  <label class="check-item"><input type="checkbox" id="req-education"><span>必须满足学历要求</span></label>
+                  <button type="button" class="help-tip" data-tip="勾选后，个人最高学历必须大于等于岗位学历要求（学历不限视为满足）。例如：本人本科时，要求「硕士」或「博士」的岗位将被自动跳过。" aria-label="必须满足学历要求说明">?</button>
+                </div>
+                <div class="check-tip-row">
+                  <label class="check-item"><input type="checkbox" id="req-strict-missing"><span>严格缺失策略（必需项字段缺失时标「待确认」不盲发）</span></label>
+                  <button type="button" class="help-tip" data-tip="勾选后，当必需项对应字段缺失（如薪资面议、缺职责描述）时标为「待确认」而不直接拒或盲发。例如：要求必备技能「PyTorch」但 JD 未加载出正文时，安全标待确认。" aria-label="严格缺失策略说明">?</button>
+                </div>
+              </div>
+              <div class="field mt-10">
+                <div class="label-with-tip">
+                  <label class="field-label" for="req-skills">必备核心技能（逗号分隔，职位必须全部命中）</label>
+                  <button type="button" class="help-tip" data-tip="填写硬性必备技能，职位必须同时命中这里列出的每一项技能才允许通过。例如：填「Python, PyTorch」，只写 Java 的岗位会直接淘汰（注意不可与排除词冲突）。" aria-label="必备核心技能说明">?</button>
+                </div>
+                <input type="text" class="input" id="req-skills" placeholder="例如：Python, PyTorch（留空表示不强制单技能）">
+              </div>
             </div>
-            <input type="number" class="input" id="cfg-daily-limit" min="1" max="300" step="1">
-            <span class="field-hint">默认 300，超限值保存时自动钳位。</span>
-          </div>
-          <div class="field">
-            <div class="label-with-tip">
-              <label class="field-label" for="cfg-min-interval">随机间隔下限 (秒，20.0~300.0)</label>
-              <button type="button" class="help-tip" data-tip="两次打招呼之间随机冷却的最短等待时间（保留 1 位小数，硬下限 20.0 秒）。例如：下限 40.0、上限 80.0，每次会在 40.0s~80.0s 间随机抽取如 53.4s。" aria-label="随机间隔下限说明">?</button>
-            </div>
-            <input type="number" class="input" id="cfg-min-interval" min="20" max="300" step="0.1">
-            <span class="field-hint">默认 40.0s，保留 1 位小数。</span>
-          </div>
-          <div class="field">
-            <div class="label-with-tip">
-              <label class="field-label" for="cfg-max-interval">随机间隔上限 (秒，20.0~300.0)</label>
-              <button type="button" class="help-tip" data-tip="两次打招呼之间随机冷却的最长等待时间（须大于等于下限，硬上限 300.0 秒）。例如：想更接近人工慢慢浏览的节奏，可设为 90.0 或 120.0 秒。" aria-label="随机间隔上限说明">?</button>
-            </div>
-            <input type="number" class="input" id="cfg-max-interval" min="20" max="300" step="0.1">
-            <span class="field-hint">默认 80.0s，须大于等于下限。</span>
-          </div>
-        </div>
 
-        <div class="check-grid mt-14">
-          <div class="check-tip-row">
-            <label class="check-item"><input type="checkbox" id="cfg-only-complete"><span>仅向完整度达标岗位自动发送</span></label>
-            <button type="button" class="help-tip" data-tip="开启时要求职位信息完整度达到上方阈值才允许自动发送；关闭后忽略完整度门槛仅按分数与必需/排除规则判断。例如：某些简短岗位未写完整职责时，关闭此项才会放行。" aria-label="仅向完整度达标岗位自动发送说明">?</button>
-          </div>
-          <div class="check-tip-row">
-            <label class="check-item"><input type="checkbox" id="cfg-stop-on-failure"><span>遇到发送失败或异常立即停止</span></label>
-            <button type="button" class="help-tip" data-tip="开启后一旦发生按钮异常、发送失败等错误即刻熔断暂停，防止连续出错。例如：BOSS 页面改版导致点击无效时，第一时间停机等待排查。" aria-label="遇到发送失败或异常立即停止说明">?</button>
-          </div>
-          <div class="check-tip-row">
-            <label class="check-item"><input type="checkbox" id="cfg-confirm-before-start"><span>每次点击开始执行前弹出确认</span></label>
-            <button type="button" class="help-tip" data-tip="开启后在侧边栏点「开始执行」会先展示限额与冷却确认条，确认后才启动。例如：可防止手滑误触立刻开始打招呼，建议保持开启。" aria-label="每次开始前弹出确认说明">?</button>
-          </div>
-          <div class="check-tip-row">
-            <label class="check-item"><input type="checkbox" id="cfg-show-badges"><span>侧边栏打开时在页面显示轻量状态角标</span></label>
-            <button type="button" class="help-tip" data-tip="开启后仅在侧边栏打开期间，在 BOSS 左侧卡片角落展示「可发送/已跳过/已发送」等小标签，绝不遮挡按钮。例如：想保持 BOSS 页面完全原生无装饰时可关闭。" aria-label="页面显示轻量状态角标说明">?</button>
-          </div>
-          <div class="check-tip-row">
-            <label class="check-item"><input type="checkbox" id="cfg-auto-detect-replies"><span>聊天页自动只读检测 HR 回复以统计回复率</span></label>
-            <button type="button" class="help-tip" data-tip="开启后，当您自己打开 BOSS 聊天页浏览时，插件只读识别 HR 是否已回复并自动更新回复率（绝不发消息、不存正文）。例如：HR 给您发来「方便发份简历吗」，对应记录自动变为「已回复」。" aria-label="聊天页自动只读检测回复说明">?</button>
-          </div>
-        </div>
-
-        <div class="grid-2 mt-14">
-          <div class="field">
-            <div class="label-with-tip">
-              <label class="field-label" for="cfg-log-retention">运行日志保留天数 (1~90 天)</label>
-              <button type="button" class="help-tip" data-tip="本地排障运行日志的自动保留天数，过期自动清理以节省空间，绝不影响已沟通去重台账。例如：设为 14 表示保留最近两周日志，排障密集期可调为 30 天。" aria-label="运行日志保留天数说明">?</button>
+            <div class="sub-block mt-14">
+              <h3 class="sub-title">硬性排除规则</h3>
+              <div class="grid-2">
+                <div class="field">
+                  <div class="label-with-tip">
+                    <label class="field-label" for="exc-title">排除职位标题词</label>
+                    <button type="button" class="help-tip" data-tip="职位标题命中任意关键词即刻排除（最高优先级，高于任何高分）。例如：填「销售, 客服, 售前」，标题含「AI售前顾问」会直接被排除。" aria-label="排除职位标题词说明">?</button>
+                  </div>
+                  <input type="text" class="input" id="exc-title" placeholder="例如：销售, 客服, 教培">
+                </div>
+                <div class="field">
+                  <div class="label-with-tip">
+                    <label class="field-label" for="exc-company">排除公司名称词</label>
+                    <button type="button" class="help-tip" data-tip="公司名命中黑名单词时直接屏蔽，避免误投不考虑的企业或前东家。例如：填「某外包科技, 劳务派遣」，匹配到这些字样的公司全部自动跳过。" aria-label="排除公司名称词说明">?</button>
+                  </div>
+                  <input type="text" class="input" id="exc-company" placeholder="例如：外包公司A, 某劳务派遣">
+                </div>
+                <div class="field">
+                  <div class="label-with-tip">
+                    <label class="field-label" for="exc-desc">排除职责/描述词</label>
+                    <button type="button" class="help-tip" data-tip="岗位标签或 JD 正文出现指定雷区词时直接排除。例如：填「大小周, 驻场, 接受长期出差」，JD 中提到「实行大小周」即刻过滤。" aria-label="排除职责描述词说明">?</button>
+                  </div>
+                  <input type="text" class="input" id="exc-desc" placeholder="例如：大小周, 驻场, 接受出差半年">
+                </div>
+                <div class="field">
+                  <div class="label-with-tip">
+                    <label class="field-label" for="exc-cities">排除城市</label>
+                    <button type="button" class="help-tip" data-tip="明确不考虑的工作城市列表（逗号分隔），不可与求职条件中的期望城市重叠。例如：填「东莞, 惠州」，命中该城市的岗位全部排除。" aria-label="排除城市说明">?</button>
+                  </div>
+                  <input type="text" class="input" id="exc-cities" placeholder="例如：某不考虑城市">
+                </div>
+                <div class="field">
+                  <div class="label-with-tip">
+                    <label class="field-label" for="exc-min-salary">最低月薪底线 (K，0 表示不限)</label>
+                    <button type="button" class="help-tip" data-tip="一票否决的薪资红线（单位 K），岗位月薪上限低于此值即直接排除，填 0 关闭。例如：填 15 时，标价「10-14K」的岗位会直接标已排除。" aria-label="最低月薪底线说明">?</button>
+                  </div>
+                  <input type="number" class="input" id="exc-min-salary" min="0" max="500" step="1">
+                  <span class="field-hint">岗位薪资上限低于此底线将直接排除。</span>
+                </div>
+                <div class="field">
+                  <div class="label-with-tip">
+                    <label class="field-label" for="exc-work-modes">排除工作方式</label>
+                    <button type="button" class="help-tip" data-tip="排除不希望投递的雇佣或办公类型，可选 兼职 / 实习 / 外包 / 远程。例如：社招全职求职保持默认「兼职, 实习, 外包」；找实习生时请删掉「实习」。" aria-label="排除工作方式说明">?</button>
+                  </div>
+                  <input type="text" class="input" id="exc-work-modes" placeholder="默认：兼职, 实习, 外包">
+                </div>
+              </div>
             </div>
-            <input type="number" class="input" id="cfg-log-retention" min="1" max="90" step="1">
-            <span class="field-hint">过期仅清理运行日志，永久保留已沟通去重台账。</span>
-          </div>
-          <div class="field">
-            <div class="label-with-tip">
-              <label class="field-label" for="cfg-account-note">当前账号备注（选填，最多 60 字）</label>
-              <button type="button" class="help-tip" data-tip="仅用于本地多浏览器/多档案备份时区分用途，不会上传也不会发给平台。例如：可填写「主号 - 2026 春招 AI 算法岗」。" aria-label="当前账号备注说明">?</button>
-            </div>
-            <input type="text" class="input" id="cfg-account-note" maxlength="60" placeholder="例如：主号 - 2026 春招">
-          </div>
-        </div>
+          </section>
 
-        <!-- 折叠高级执行参数（7 项） -->
-        <details class="adv-box mt-14" id="adv-exec-details">
-          <summary class="adv-summary">高级执行参数（选填，留空或默认即使用推荐值）</summary>
-          <div class="adv-content">
+          <!-- 3. 自定义规则词典别名 -->
+          <section class="opt-card" id="sec-aliases">
+            <div class="sec-head">
+              <div>
+                <h2 class="sec-title">3. 自定义规则词典别名</h2>
+                <p class="sec-desc">扩展本地静态词典，每行一条，格式为 <code>标准词=别名1,别名2</code>。</p>
+              </div>
+            </div>
+
+            <div class="sub-block mb-12">
+              <div class="check-tip-row">
+                <label class="check-item">
+                  <input type="checkbox" id="rule-builtin-pos-aliases">
+                  <span>启用内置岗位同义词展开（默认开启；关闭后仅按您填写的岗位词与下方自定义岗位别名精确匹配）</span>
+                </label>
+                <button type="button" class="help-tip" data-tip="控制是否自动加载内置岗位同义词表。例如：您填目标岗位「AI算法工程师」，开启时会同时匹配「算法工程师/机器学习算法」；关闭后仅精确匹配您手填的词及下方自定义岗位别名。" aria-label="启用内置岗位同义词展开说明">?</button>
+              </div>
+            </div>
+
             <div class="grid-3">
               <div class="field">
                 <div class="label-with-tip">
-                  <label class="field-label" for="cfg-session-limit">本次执行沟通上限 (1~150)</label>
-                  <button type="button" class="help-tip" data-tip="BOSS 直聘单个账号每天最多可沟通约 150 位 HR，因此本次点击「开始执行」的默认上限设为 150（可设范围 1~150），达到后自动结束并释放锁。例如：想先试跑一小批看筛选效果可填 20，常规单号跑满保持默认 150 即可。" aria-label="本次执行沟通上限说明">?</button>
+                  <label class="field-label" for="alias-positions">岗位别名</label>
+                  <button type="button" class="help-tip" data-tip="自定义岗位同义词映射，每行一条「标准词=别名1,别名2」。例如：写「AI算法工程师=大模型算法,LLM算法」，目标填前者时也会给后者标题高分。" aria-label="岗位别名说明">?</button>
                 </div>
-                <input type="number" class="input" id="cfg-session-limit" min="1" max="150" step="1" placeholder="默认 150（范围 1~150）">
-                <span class="field-hint">默认 150（单账号每日最多约可沟通 150 位 HR，范围 1~150）。</span>
+                <textarea class="textarea" id="alias-positions" rows="5" placeholder="AI算法工程师=大模型算法,LLM算法&#10;后端开发工程师=服务端开发,Java后台"></textarea>
               </div>
               <div class="field">
                 <div class="label-with-tip">
-                  <label class="field-label" for="cfg-max-empty-scrolls">连续空滚动停止次数 (1~15)</label>
-                  <button type="button" class="help-tip" data-tip="左侧列表滚到底部后，连续多少次滚动仍未加载出新职位卡片时自动判定已到底并完成本次执行。例如：网络较慢加载容易卡顿时可从默认 5 调大到 8。" aria-label="连续空滚动停止次数说明">?</button>
+                  <label class="field-label" for="alias-skills">技能别名</label>
+                  <button type="button" class="help-tip" data-tip="自定义技能同义词或缩写映射，每行一条「标准词=别名1,别名2」。例如：写「大模型=LLM,AIGC,大语言模型」，JD 只写了 LLM 也能算命中「大模型」。" aria-label="技能别名说明">?</button>
                 </div>
-                <input type="number" class="input" id="cfg-max-empty-scrolls" min="1" max="15" step="1">
-                <span class="field-hint">默认 5 次，防止到底后无限空滚。</span>
+                <textarea class="textarea" id="alias-skills" rows="5" placeholder="大模型=LLM,AIGC,大语言模型&#10;Kubernetes=K8s,容器编排"></textarea>
               </div>
               <div class="field">
                 <div class="label-with-tip">
-                  <label class="field-label" for="cfg-card-switch-delay">切换职位卡片间隔 (秒，0.5~10.0)</label>
-                  <button type="button" class="help-tip" data-tip="点开下一张左侧职位卡片前的短暂停顿（保留 1 位小数），模拟自然翻看节奏并给页面渲染缓冲。例如：希望浏览更从容可从默认 0.8s 调至 1.5s。" aria-label="切换职位卡片间隔说明">?</button>
+                  <label class="field-label" for="alias-cities">城市别名</label>
+                  <button type="button" class="help-tip" data-tip="自定义城市简称或片区归属映射，每行一条「标准城市=别名1,别名2」。例如：写「成都=蓉城,高新区」，页面仅标「高新区」时也能归类为成都。" aria-label="城市别名说明">?</button>
                 </div>
-                <input type="number" class="input" id="cfg-card-switch-delay" min="0.5" max="10" step="0.1">
-                <span class="field-hint">默认 0.8s，保留 1 位小数。</span>
-              </div>
-              <div class="field">
-                <div class="label-with-tip">
-                  <label class="field-label" for="cfg-max-parse-failures">连续解析失败暂停次数 (2~15)</label>
-                  <button type="button" class="help-tip" data-tip="连续读取多少个职位卡片或详情都失败时自动熔断暂停，防止页面大改版或网络断连下盲跑。例如：默认 5 个，偶发广告卡片较多时可适当放宽到 8。" aria-label="连续解析失败暂停次数说明">?</button>
-                </div>
-                <input type="number" class="input" id="cfg-max-parse-failures" min="2" max="15" step="1">
-                <span class="field-hint">默认 5 次，触发即熔断暂停。</span>
-              </div>
-              <div class="field">
-                <div class="label-with-tip">
-                  <label class="field-label" for="cfg-detail-sync-timeout">右侧详情加载超时 (秒，3.0~20.0)</label>
-                  <button type="button" class="help-tip" data-tip="点击左侧卡片后等待右侧详情面板同步并完成防串岗核验的最长时间。例如：宽带较慢、右侧 JD 经常要 6 秒才刷出时，可从默认 5.0s 调高至 10.0s。" aria-label="右侧详情加载超时说明">?</button>
-                </div>
-                <input type="number" class="input" id="cfg-detail-sync-timeout" min="3" max="20" step="0.1">
-                <span class="field-hint">默认 5.0s，保留 1 位小数。</span>
-              </div>
-              <div class="field">
-                <div class="label-with-tip">
-                  <label class="field-label" for="cfg-modal-confirm-timeout">沟通成功弹窗超时 (秒，4.0~20.0)</label>
-                  <button type="button" class="help-tip" data-tip="点击「立即沟通」后等待「已向BOSS发送消息」确认弹窗的最长时间；超时将标「结果未知」并熔断且永不重试。例如：网络延迟高时可从默认 6.0s 调大到 10.0s 减少误判。" aria-label="沟通成功弹窗超时说明">?</button>
-                </div>
-                <input type="number" class="input" id="cfg-modal-confirm-timeout" min="4" max="20" step="0.1">
-                <span class="field-hint">默认 6.0s，超时记结果未知不重试。</span>
-              </div>
-              <div class="field">
-                <div class="label-with-tip">
-                  <label class="field-label" for="cfg-scroll-wait-timeout">列表滚动加载超时 (秒，2.0~15.0)</label>
-                  <button type="button" class="help-tip" data-tip="左侧职位列表向下滚动后等待新一批卡片渲染出来的最长时间。例如：弱网环境下翻页加载较慢时，可从默认 4.5s 调大至 8.0s。" aria-label="列表滚动加载超时说明">?</button>
-                </div>
-                <input type="number" class="input" id="cfg-scroll-wait-timeout" min="2" max="15" step="0.1">
-                <span class="field-hint">默认 4.5s，保留 1 位小数。</span>
+                <textarea class="textarea" id="alias-cities" rows="5" placeholder="成都=蓉城,高新区&#10;上海=魔都"></textarea>
               </div>
             </div>
-          </div>
-        </details>
 
-        <div class="onboarding-readonly mt-14" id="cfg-onboarding-status">首次风险与默认招呼语确认状态：加载中...</div>
-
-        <div class="sec-footer">
-          <span class="sec-footer-note">超出安全范围的参数将在保存时自动钳位并回写到输入框。</span>
-          <button type="button" class="btn btn-primary" id="btn-save-exec">保存执行配置</button>
-        </div>
-      </section>
-
-      <!-- 5. 数据备份与安全清理 -->
-      <section class="opt-card" id="sec-data">
-        <div class="sec-head">
-          <div>
-            <h2 class="sec-title">5. 数据备份与安全清理</h2>
-            <p class="sec-desc">全量备份包含求职条件、匹配规则、执行配置、已沟通台账与运行日志；导入恢复后会自动关闭总开关以保安全。</p>
-          </div>
-        </div>
-
-        <div class="backup-row">
-          <button type="button" class="btn btn-secondary" id="btn-export-all">导出全量备份 JSON</button>
-          <button type="button" class="btn btn-outline" id="btn-import-all">导入备份 JSON</button>
-          <input type="file" id="input-import-file" accept=".json,application/json" hidden>
-        </div>
-        <div class="inline-feedback mt-10" id="data-feedback" hidden></div>
-
-        <div class="danger-zone mt-14">
-          <div class="danger-item">
-            <div>
-              <strong class="danger-title">仅清空运行日志</strong>
-              <p class="danger-desc">删除所有执行过程排障日志，<strong>不会影响已沟通去重台账与回复率统计</strong>。</p>
+            <div class="sec-footer">
+              <span class="sec-footer-note">保存规则后将自动校验冲突，并使旧运行会话失效以确保最新规则生效。</span>
+              <button type="button" class="btn btn-primary" id="btn-save-rules">保存匹配规则</button>
             </div>
-            <button type="button" class="btn btn-outline-danger btn-sm" id="btn-clear-logs-opt">清空运行日志</button>
-          </div>
+          </section>
 
-          <div class="danger-item danger-item-critical">
-            <div>
-              <strong class="danger-title text-danger">清空已沟通去重台账（高危不可恢复）</strong>
-              <p class="danger-desc">
-                <strong>严正警告：清空后将无法防止对历史职位重复沟通！</strong>同时累计沟通数、回复率、面试率均会归零。请务必先导出全量备份。
-              </p>
+          <!-- 4. 执行限额与回复率设置 -->
+          <section class="opt-card" id="sec-exec">
+            <div class="sec-head">
+              <div>
+                <h2 class="sec-title">4. 执行限额、安全策略与回复率设置</h2>
+                <p class="sec-desc">系统强制执行硬性安全护栏：每日最多 300 次、随机冷却间隔不得低于 20.0 秒。</p>
+              </div>
             </div>
-            <button type="button" class="btn btn-danger btn-sm" id="btn-clear-records-opt">清空去重台账</button>
-          </div>
 
-          <!-- 二次确认展开面板 -->
-          <div class="confirm-box" id="clear-records-confirm-box" hidden>
-            <p class="confirm-warn-text">
-              您即将永久删除全部已沟通去重记录。删除后系统无法识别此前已打过招呼的岗位，可能造成重复打招呼！
-            </p>
-            <label class="check-item">
-              <input type="checkbox" id="chk-confirm-clear-records">
-              <span>我已了解「清空后无法防止重复沟通」的后果，并确认要永久清空全部台账</span>
-            </label>
-            <div class="confirm-actions">
-              <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-clear-records">取消</button>
-              <button type="button" class="btn btn-danger btn-sm" id="btn-do-clear-records" disabled>确认永久清空台账</button>
+            <div class="grid-3">
+              <div class="field">
+                <div class="label-with-tip">
+                  <label class="field-label" for="cfg-daily-limit">每日最大沟通数 (1~300)</label>
+                  <button type="button" class="help-tip" data-tip="每天（按本地日期 00:00 重置）最多自动打招呼的次数，系统硬上限 300。例如：新号或保守求职建议设为 50~100，达到上限立即自动停止。" aria-label="每日最大沟通数说明">?</button>
+                </div>
+                <input type="number" class="input" id="cfg-daily-limit" min="1" max="300" step="1">
+                <span class="field-hint">默认 300，超限值保存时自动钳位。</span>
+              </div>
+              <div class="field">
+                <div class="label-with-tip">
+                  <label class="field-label" for="cfg-min-interval">随机间隔下限 (秒，20.0~300.0)</label>
+                  <button type="button" class="help-tip" data-tip="两次打招呼之间随机冷却的最短等待时间（保留 1 位小数，硬下限 20.0 秒）。例如：下限 40.0、上限 80.0，每次会在 40.0s~80.0s 间随机抽取如 53.4s。" aria-label="随机间隔下限说明">?</button>
+                </div>
+                <input type="number" class="input" id="cfg-min-interval" min="20" max="300" step="0.1">
+                <span class="field-hint">默认 40.0s，保留 1 位小数。</span>
+              </div>
+              <div class="field">
+                <div class="label-with-tip">
+                  <label class="field-label" for="cfg-max-interval">随机间隔上限 (秒，20.0~300.0)</label>
+                  <button type="button" class="help-tip" data-tip="两次打招呼之间随机冷却的最长等待时间（须大于等于下限，硬上限 300.0 秒）。例如：想更接近人工慢慢浏览的节奏，可设为 90.0 或 120.0 秒。" aria-label="随机间隔上限说明">?</button>
+                </div>
+                <input type="number" class="input" id="cfg-max-interval" min="20" max="300" step="0.1">
+                <span class="field-hint">默认 80.0s，须大于等于下限。</span>
+              </div>
             </div>
-          </div>
+
+            <div class="check-grid mt-14">
+              <div class="check-tip-row">
+                <label class="check-item"><input type="checkbox" id="cfg-only-complete"><span>仅向完整度达标岗位自动发送</span></label>
+                <button type="button" class="help-tip" data-tip="开启时要求职位信息完整度达到上方阈值才允许自动发送；关闭后忽略完整度门槛仅按分数与必需/排除规则判断。例如：某些简短岗位未写完整职责时，关闭此项才会放行。" aria-label="仅向完整度达标岗位自动发送说明">?</button>
+              </div>
+              <div class="check-tip-row">
+                <label class="check-item"><input type="checkbox" id="cfg-stop-on-failure"><span>遇到发送失败或异常立即停止</span></label>
+                <button type="button" class="help-tip" data-tip="开启后一旦发生按钮异常、发送失败等错误即刻熔断暂停，防止连续出错。例如：BOSS 页面改版导致点击无效时，第一时间停机等待排查。" aria-label="遇到发送失败或异常立即停止说明">?</button>
+              </div>
+              <div class="check-tip-row">
+                <label class="check-item"><input type="checkbox" id="cfg-confirm-before-start"><span>每次点击开始执行前弹出确认</span></label>
+                <button type="button" class="help-tip" data-tip="开启后在侧边栏点「开始执行」会先展示限额与冷却确认条，确认后才启动。例如：可防止手滑误触立刻开始打招呼，建议保持开启。" aria-label="每次开始前弹出确认说明">?</button>
+              </div>
+              <div class="check-tip-row">
+                <label class="check-item"><input type="checkbox" id="cfg-show-badges"><span>侧边栏打开时在页面显示轻量状态角标</span></label>
+                <button type="button" class="help-tip" data-tip="开启后仅在侧边栏打开期间，在 BOSS 左侧卡片角落展示「可发送/已跳过/已发送」等小标签，绝不遮挡按钮。例如：想保持 BOSS 页面完全原生无装饰时可关闭。" aria-label="页面显示轻量状态角标说明">?</button>
+              </div>
+              <div class="check-tip-row">
+                <label class="check-item"><input type="checkbox" id="cfg-auto-detect-replies"><span>聊天页自动只读检测 HR 回复以统计回复率</span></label>
+                <button type="button" class="help-tip" data-tip="开启后，当您自己打开 BOSS 聊天页浏览时，插件只读识别 HR 是否已回复并自动更新回复率（绝不发消息、不存正文）。例如：HR 给您发来「方便发份简历吗」，对应记录自动变为「已回复」。" aria-label="聊天页自动只读检测回复说明">?</button>
+              </div>
+            </div>
+
+            <div class="grid-2 mt-14">
+              <div class="field">
+                <div class="label-with-tip">
+                  <label class="field-label" for="cfg-log-retention">运行日志保留天数 (1~90 天)</label>
+                  <button type="button" class="help-tip" data-tip="本地排障运行日志的自动保留天数，过期自动清理以节省空间，绝不影响已沟通去重台账。例如：设为 14 表示保留最近两周日志，排障密集期可调为 30 天。" aria-label="运行日志保留天数说明">?</button>
+                </div>
+                <input type="number" class="input" id="cfg-log-retention" min="1" max="90" step="1">
+                <span class="field-hint">过期仅清理运行日志，永久保留已沟通去重台账。</span>
+              </div>
+              <div class="field">
+                <div class="label-with-tip">
+                  <label class="field-label" for="cfg-account-note">当前账号备注（选填，最多 60 字）</label>
+                  <button type="button" class="help-tip" data-tip="仅用于本地多浏览器/多档案备份时区分用途，不会上传也不会发给平台。例如：可填写「主号 - 2026 春招 AI 算法岗」。" aria-label="当前账号备注说明">?</button>
+                </div>
+                <input type="text" class="input" id="cfg-account-note" maxlength="60" placeholder="例如：主号 - 2026 春招">
+              </div>
+            </div>
+
+            <!-- 折叠高级执行参数（7 项） -->
+            <details class="adv-box mt-14" id="adv-exec-details">
+              <summary class="adv-summary">高级执行参数（选填，留空或默认即使用推荐值）</summary>
+              <div class="adv-content">
+                <div class="grid-3">
+                  <div class="field">
+                    <div class="label-with-tip">
+                      <label class="field-label" for="cfg-session-limit">本次执行沟通上限 (1~150)</label>
+                      <button type="button" class="help-tip" data-tip="BOSS 直聘单个账号每天最多可沟通约 150 位 HR，因此本次点击「开始执行」的默认上限设为 150（可设范围 1~150），达到后自动结束并释放锁。例如：想先试跑一小批看筛选效果可填 20，常规单号跑满保持默认 150 即可。" aria-label="本次执行沟通上限说明">?</button>
+                    </div>
+                    <input type="number" class="input" id="cfg-session-limit" min="1" max="150" step="1" placeholder="默认 150（范围 1~150）">
+                    <span class="field-hint">默认 150（单账号每日最多约可沟通 150 位 HR，范围 1~150）。</span>
+                  </div>
+                  <div class="field">
+                    <div class="label-with-tip">
+                      <label class="field-label" for="cfg-max-empty-scrolls">连续空滚动停止次数 (1~15)</label>
+                      <button type="button" class="help-tip" data-tip="左侧列表滚到底部后，连续多少次滚动仍未加载出新职位卡片时自动判定已到底并完成本次执行。例如：网络较慢加载容易卡顿时可从默认 5 调大到 8。" aria-label="连续空滚动停止次数说明">?</button>
+                    </div>
+                    <input type="number" class="input" id="cfg-max-empty-scrolls" min="1" max="15" step="1">
+                    <span class="field-hint">默认 5 次，防止到底后无限空滚。</span>
+                  </div>
+                  <div class="field">
+                    <div class="label-with-tip">
+                      <label class="field-label" for="cfg-card-switch-delay">切换职位卡片间隔 (秒，0.5~10.0)</label>
+                      <button type="button" class="help-tip" data-tip="点开下一张左侧职位卡片前的短暂停顿（保留 1 位小数），模拟自然翻看节奏并给页面渲染缓冲。例如：希望浏览更从容可从默认 0.8s 调至 1.5s。" aria-label="切换职位卡片间隔说明">?</button>
+                    </div>
+                    <input type="number" class="input" id="cfg-card-switch-delay" min="0.5" max="10" step="0.1">
+                    <span class="field-hint">默认 0.8s，保留 1 位小数。</span>
+                  </div>
+                  <div class="field">
+                    <div class="label-with-tip">
+                      <label class="field-label" for="cfg-max-parse-failures">连续解析失败暂停次数 (2~15)</label>
+                      <button type="button" class="help-tip" data-tip="连续读取多少个职位卡片或详情都失败时自动熔断暂停，防止页面大改版或网络断连下盲跑。例如：默认 5 个，偶发广告卡片较多时可适当放宽到 8。" aria-label="连续解析失败暂停次数说明">?</button>
+                    </div>
+                    <input type="number" class="input" id="cfg-max-parse-failures" min="2" max="15" step="1">
+                    <span class="field-hint">默认 5 次，触发即熔断暂停。</span>
+                  </div>
+                  <div class="field">
+                    <div class="label-with-tip">
+                      <label class="field-label" for="cfg-detail-sync-timeout">右侧详情加载超时 (秒，3.0~20.0)</label>
+                      <button type="button" class="help-tip" data-tip="点击左侧卡片后等待右侧详情面板同步并完成防串岗核验的最长时间。例如：宽带较慢、右侧 JD 经常要 6 秒才刷出时，可从默认 5.0s 调高至 10.0s。" aria-label="右侧详情加载超时说明">?</button>
+                    </div>
+                    <input type="number" class="input" id="cfg-detail-sync-timeout" min="3" max="20" step="0.1">
+                    <span class="field-hint">默认 5.0s，保留 1 位小数。</span>
+                  </div>
+                  <div class="field">
+                    <div class="label-with-tip">
+                      <label class="field-label" for="cfg-modal-confirm-timeout">沟通成功弹窗超时 (秒，4.0~20.0)</label>
+                      <button type="button" class="help-tip" data-tip="点击「立即沟通」后等待「已向BOSS发送消息」确认弹窗的最长时间；超时将标「结果未知」并熔断且永不重试。例如：网络延迟高时可从默认 6.0s 调大到 10.0s 减少误判。" aria-label="沟通成功弹窗超时说明">?</button>
+                    </div>
+                    <input type="number" class="input" id="cfg-modal-confirm-timeout" min="4" max="20" step="0.1">
+                    <span class="field-hint">默认 6.0s，超时记结果未知不重试。</span>
+                  </div>
+                  <div class="field">
+                    <div class="label-with-tip">
+                      <label class="field-label" for="cfg-scroll-wait-timeout">列表滚动加载超时 (秒，2.0~15.0)</label>
+                      <button type="button" class="help-tip" data-tip="左侧职位列表向下滚动后等待新一批卡片渲染出来的最长时间。例如：弱网环境下翻页加载较慢时，可从默认 4.5s 调大至 8.0s。" aria-label="列表滚动加载超时说明">?</button>
+                    </div>
+                    <input type="number" class="input" id="cfg-scroll-wait-timeout" min="2" max="15" step="0.1">
+                    <span class="field-hint">默认 4.5s，保留 1 位小数。</span>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <div class="onboarding-readonly mt-14" id="cfg-onboarding-status">首次风险与默认招呼语确认状态：加载中...</div>
+
+            <div class="sec-footer">
+              <span class="sec-footer-note">超出安全范围的参数将在保存时自动钳位并回写到输入框。</span>
+              <button type="button" class="btn btn-primary" id="btn-save-exec">保存执行配置</button>
+            </div>
+          </section>
+
+          <!-- 5. 数据备份与安全清理 -->
+          <section class="opt-card" id="sec-data">
+            <div class="sec-head">
+              <div>
+                <h2 class="sec-title">5. 数据备份与安全清理</h2>
+                <p class="sec-desc">全量备份包含求职条件、匹配规则、执行配置、已沟通台账与运行日志；导入恢复后会自动关闭总开关以保安全。</p>
+              </div>
+            </div>
+
+            <div class="backup-row">
+              <button type="button" class="btn btn-secondary" id="btn-export-all">导出全量备份 JSON</button>
+              <button type="button" class="btn btn-outline" id="btn-import-all">导入备份 JSON</button>
+              <input type="file" id="input-import-file" accept=".json,application/json" hidden>
+            </div>
+            <div class="inline-feedback mt-10" id="data-feedback" hidden></div>
+
+            <div class="danger-zone mt-14">
+              <div class="danger-item">
+                <div>
+                  <strong class="danger-title">仅清空运行日志</strong>
+                  <p class="danger-desc">删除所有执行过程排障日志，<strong>不会影响已沟通去重台账与回复率统计</strong>。</p>
+                </div>
+                <button type="button" class="btn btn-outline-danger btn-sm" id="btn-clear-logs-opt">清空运行日志</button>
+              </div>
+
+              <div class="danger-item danger-item-critical">
+                <div>
+                  <strong class="danger-title text-danger">清空已沟通去重台账（高危不可恢复）</strong>
+                  <p class="danger-desc">
+                    <strong>严正警告：清空后将无法防止对历史职位重复沟通！</strong>同时累计沟通数、回复率、面试率均会归零。请务必先导出全量备份。
+                  </p>
+                </div>
+                <button type="button" class="btn btn-danger btn-sm" id="btn-clear-records-opt">清空去重台账</button>
+              </div>
+
+              <!-- 二次确认展开面板 -->
+              <div class="confirm-box" id="clear-records-confirm-box" hidden>
+                <p class="confirm-warn-text">
+                  您即将永久删除全部已沟通去重记录。删除后系统无法识别此前已打过招呼的岗位，可能造成重复打招呼！
+                </p>
+                <label class="check-item">
+                  <input type="checkbox" id="chk-confirm-clear-records">
+                  <span>我已了解「清空后无法防止重复沟通」的后果，并确认要永久清空全部台账</span>
+                </label>
+                <div class="confirm-actions">
+                  <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-clear-records">取消</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="btn-do-clear-records" disabled>确认永久清空台账</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- 底部自动滑出毛玻璃悬浮保存栏 -->
+    <div class="opt-float-bar is-hidden" id="opt-float-bar" role="region" aria-label="未保存更改操作栏" aria-hidden="true">
+      <div class="opt-float-left">
+        <span class="opt-float-dot" aria-hidden="true"></span>
+        <span class="opt-float-msg" id="opt-float-msg">检测到未保存的配置变更</span>
+      </div>
+      <div class="opt-float-actions">
+        <button type="button" class="btn btn-outline btn-sm" id="btn-discard-all">放弃更改</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-save-all">保存全部变更</button>
+      </div>
+    </div>
+
+    <!-- 简明使用说明弹窗 -->
+    <div class="opt-guide-backdrop" id="opt-guide-modal" role="dialog" aria-modal="true" aria-labelledby="opt-guide-title" hidden>
+      <div class="opt-guide-card">
+        <div class="opt-guide-head">
+          <h2 class="opt-guide-title" id="opt-guide-title">规则设置页使用说明</h2>
+          <button type="button" class="btn btn-icon" id="btn-close-guide" aria-label="关闭使用说明">×</button>
         </div>
-      </section>
-    </main>
+        <div class="opt-guide-body" id="opt-guide-body">
+          <section class="guide-sec">
+            <h3>五大配置分区一览</h3>
+            <ul class="guide-list">
+              <li><strong>1. 权重与阈值</strong>：使用策略预设、六色占比彩条与滑块快速调整 6 维匹配权重；设置候选最低分、自动沟通最低分与详情完整度门槛。</li>
+              <li><strong>2. 必需与排除</strong>：排除项拥有最高优先级，命中即跳过；必需项信息缺失时遵循严格策略标为「待确认」，绝不盲发。</li>
+              <li><strong>3. 规则词典别名</strong>：控制是否启用内置岗位同义词展开，并可补充自定义岗位、技能与城市别名（每行 <code>标准词=别名1,别名2</code>）。</li>
+              <li><strong>4. 执行限额与高级</strong>：配置每日上限（≤300）、随机冷却间隔（≥20.0s）及折叠区「高级执行参数」（本次沟通上限 1~150、空滚上限、弱网超时等）。</li>
+              <li><strong>5. 备份与安全清理</strong>：支持全量 JSON 导出（固定存至下载目录 <code>boss-job-assistant-logs/</code>）与导入恢复，支持日志与去重台账分离清理。</li>
+            </ul>
+          </section>
+          <section class="guide-sec">
+            <h3>高效操作小技巧</h3>
+            <ul class="guide-list">
+              <li><strong>悬停看 <code>?</code> 举例</strong>：把鼠标移到任意设置项旁的 <strong><code>?</code></strong> 问号上（或键盘聚焦），即可查看该参数的解释与具体举例。</li>
+              <li><strong>未保存提醒与一键保存</strong>：修改任意参数后，左侧对应分区会亮起琥珀小圆点，底部自动滑出毛玻璃悬浮栏，支持一键「保存全部变更」或「放弃更改」。</li>
+              <li><strong>冲突项点击定位</strong>：若左侧校验胶囊提示存在冲突，点击告警区任意冲突项即可平滑滚动定位到问题字段并脉冲高亮。</li>
+            </ul>
+          </section>
+          <div id="opt-guide-disclaimer-slot"></div>
+        </div>
+        <div class="opt-guide-foot" id="opt-guide-foot">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-guide-ok">我知道了</button>
+        </div>
+      </div>
+    </div>
 
     <div class="toast-container" id="toast-container" aria-live="polite"></div>
   </div>

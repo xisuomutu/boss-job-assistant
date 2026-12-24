@@ -1,14 +1,24 @@
 /**
- * Options 完整配置页逻辑
- * - 6 维权重归一化预览（全 0 拦截）与双阈值/完整度配置
- * - 必需项与排除项 + 实时规则冲突校验（validateRulesConflict）
- * - 自定义规则词典别名配置
- * - 执行限额、40.0~80.0s 随机间隔（1 位小数钳位自动回写 DOM）与回复率检测开关
- * - 全量导出/导入 JSON（严格校验 res.ok）、日志/去重台账分离清理（清空台账强制二次确认）
+ * Options 完整配置页逻辑（「清新效率风」焕新版）
+ * - 统一深浅主题切换（initTheme / applyTheme / getNextTheme）与跨页同步
+ * - 左侧固定目录 ScrollSpy + 分区未保存小圆点 + 实时校验状态胶囊
+ * - 六维权重策略预设、六色堆叠占比彩条、滑块与精准输入框双向联动
+ * - 底部毛玻璃悬浮保存栏（精准追踪 rulesDirty / execDirty，支持一键保存或放弃更改）
+ * - 冲突项点击联动定位并脉冲高亮（100% escapeHtml 防护）
+ * - 完整保留既有安全护栏、高级执行参数（7 项）、全量备份导出/导入及日志/台账分离清理
  */
 
 import { DEFAULT_EXEC_CONFIG, DEFAULT_PROFILE, DEFAULT_RULES, HARD_LIMITS } from '../shared/constants.js';
 import { MSG, sendToBackground } from '../shared/protocol.js';
+import {
+  applyTheme,
+  createFirstRunGate,
+  createToastController,
+  getNextTheme,
+  initHelpTooltips,
+  initTheme,
+  renderEmbeddedDisclaimer
+} from '../shared/ui-kit.js';
 import {
   clamp,
   cleanText,
@@ -20,15 +30,76 @@ import { validateRulesConflict } from '../engine/matcher.js';
 
 const WEIGHT_KEYS = ['position', 'city', 'salary', 'skills', 'experience', 'education'];
 
+const WEIGHT_LABELS = Object.freeze({
+  position: '岗位名称',
+  city: '期望城市',
+  salary: '薪资区间',
+  skills: '核心技能',
+  experience: '工作经验',
+  education: '学历要求'
+});
+
+const WEIGHT_PRESETS = Object.freeze({
+  balanced: Object.freeze({
+    position: 20,
+    city: 10,
+    salary: 15,
+    skills: 30,
+    experience: 15,
+    education: 10
+  }),
+  tech: Object.freeze({
+    position: 15,
+    city: 5,
+    salary: 15,
+    skills: 45,
+    experience: 15,
+    education: 5
+  }),
+  strictTitle: Object.freeze({
+    position: 45,
+    city: 5,
+    salary: 15,
+    skills: 20,
+    experience: 10,
+    education: 5
+  })
+});
+
+const SECTION_IDS = ['sec-weights', 'sec-rules', 'sec-aliases', 'sec-exec', 'sec-data'];
+
 const els = {
+  page: document.getElementById('opt-page'),
+  nav: document.getElementById('opt-nav'),
   version: document.getElementById('opt-version'),
   masterPill: document.getElementById('opt-master-pill'),
   profilePill: document.getElementById('opt-profile-pill'),
+  validationPill: document.getElementById('opt-validation-pill'),
+  validationText: document.getElementById('opt-validation-text'),
   conflictBanner: document.getElementById('opt-conflict-banner'),
   conflictList: document.getElementById('opt-conflict-list'),
 
+  // 主题与使用说明
+  btnToggleTheme: document.getElementById('btn-toggle-theme'),
+  themeIconMoon: document.getElementById('theme-icon-moon'),
+  themeIconSun: document.getElementById('theme-icon-sun'),
+  themeToggleText: document.getElementById('theme-toggle-text'),
+  btnOpenGuide: document.getElementById('btn-open-guide'),
+  guideModal: document.getElementById('opt-guide-modal'),
+  guideBody: document.getElementById('opt-guide-body'),
+  guideDisclaimerSlot: document.getElementById('opt-guide-disclaimer-slot'),
+  guideFoot: document.getElementById('opt-guide-foot'),
+  btnCloseGuide: document.getElementById('btn-close-guide'),
+  btnGuideOk: document.getElementById('btn-guide-ok'),
+
   // 权重与阈值
   btnResetWeights: document.getElementById('btn-reset-weights'),
+  btnPresetTech: document.getElementById('btn-preset-tech'),
+  btnPresetStrictTitle: document.getElementById('btn-preset-strict-title'),
+  stackedBar: document.getElementById('weight-stacked-bar'),
+  stackedLegend: document.getElementById('weight-stacked-legend'),
+  weightsGrid: document.getElementById('weights-grid'),
+  thresholdsGroup: document.getElementById('thresholds-group'),
   weightSumHint: document.getElementById('weight-sum-hint'),
   weights: {
     position: document.getElementById('w-position'),
@@ -38,6 +109,14 @@ const els = {
     experience: document.getElementById('w-experience'),
     education: document.getElementById('w-education')
   },
+  weightRanges: {
+    position: document.getElementById('wr-position'),
+    city: document.getElementById('wr-city'),
+    salary: document.getElementById('wr-salary'),
+    skills: document.getElementById('wr-skills'),
+    experience: document.getElementById('wr-experience'),
+    education: document.getElementById('wr-education')
+  },
   weightPcts: {
     position: document.getElementById('wp-position'),
     city: document.getElementById('wp-city'),
@@ -45,6 +124,14 @@ const els = {
     skills: document.getElementById('wp-skills'),
     experience: document.getElementById('wp-experience'),
     education: document.getElementById('wp-education')
+  },
+  weightLegendPcts: {
+    position: document.getElementById('wl-position'),
+    city: document.getElementById('wl-city'),
+    salary: document.getElementById('wl-salary'),
+    skills: document.getElementById('wl-skills'),
+    experience: document.getElementById('wl-experience'),
+    education: document.getElementById('wl-education')
   },
   thCandidate: document.getElementById('th-candidate'),
   thAutosend: document.getElementById('th-autosend'),
@@ -83,6 +170,7 @@ const els = {
   cfgAutoDetectReplies: document.getElementById('cfg-auto-detect-replies'),
   cfgLogRetention: document.getElementById('cfg-log-retention'),
   cfgAccountNote: document.getElementById('cfg-account-note'),
+  advExecDetails: document.getElementById('adv-exec-details'),
   cfgSessionLimit: document.getElementById('cfg-session-limit'),
   cfgMaxEmptyScrolls: document.getElementById('cfg-max-empty-scrolls'),
   cfgCardSwitchDelay: document.getElementById('cfg-card-switch-delay'),
@@ -105,8 +193,15 @@ const els = {
   btnCancelClearRecords: document.getElementById('btn-cancel-clear-records'),
   btnDoClearRecords: document.getElementById('btn-do-clear-records'),
 
+  // 悬浮保存栏与 Toast
+  floatBar: document.getElementById('opt-float-bar'),
+  floatMsg: document.getElementById('opt-float-msg'),
+  btnDiscardAll: document.getElementById('btn-discard-all'),
+  btnSaveAll: document.getElementById('btn-save-all'),
   toastContainer: document.getElementById('toast-container')
 };
+
+const showToast = createToastController(els.toastContainer);
 
 const state = {
   profile: { ...DEFAULT_PROFILE },
@@ -118,17 +213,110 @@ const state = {
     thresholds: { ...DEFAULT_RULES.thresholds },
     customAliases: { positions: {}, skills: {}, cities: {} }
   },
-  execConfig: { ...DEFAULT_EXEC_CONFIG }
+  execConfig: { ...DEFAULT_EXEC_CONFIG },
+  onboarding: {
+    completed: false,
+    completedAt: null,
+    disclaimerAccepted: false,
+    disclaimerAcceptedAt: null,
+    guideViewed: false,
+    guideViewedAt: null
+  },
+  baselines: {
+    weights: '',
+    rules: '',
+    aliases: '',
+    exec: ''
+  },
+  dirty: {
+    weights: false,
+    rules: false,
+    aliases: false,
+    exec: false
+  },
+  rulesDirty: false,
+  execDirty: false,
+  lastConflicts: [],
+  savingAll: false
 };
 
-function showToast(message, kind = 'info') {
-  const node = document.createElement('div');
-  node.className = `toast ${kind === 'ok' ? 'is-ok' : kind === 'error' ? 'is-error' : kind === 'warn' ? 'is-warn' : ''}`;
-  node.textContent = message;
-  els.toastContainer.appendChild(node);
-  setTimeout(() => {
-    node.remove();
-  }, 3200);
+let activePulseEl = null;
+let activePulseTimer = null;
+
+function updateThemeToggleUI(resolvedTheme) {
+  const isDark = resolvedTheme === 'dark';
+  if (els.themeIconMoon) els.themeIconMoon.hidden = isDark;
+  if (els.themeIconSun) els.themeIconSun.hidden = !isDark;
+  if (els.themeToggleText) {
+    els.themeToggleText.textContent = isDark ? '浅色模式' : '深色模式';
+  }
+  if (els.btnToggleTheme) {
+    els.btnToggleTheme.setAttribute('aria-label', isDark ? '切换浅色模式' : '切换深色模式');
+    els.btnToggleTheme.title = isDark ? '切换为浅色模式' : '切换为深色模式';
+  }
+}
+
+async function handleToggleTheme() {
+  const currentPref =
+    state.execConfig?.uiTheme || document.documentElement?.dataset?.themePref || 'light';
+  const next = getNextTheme(currentPref);
+  const resolved = applyTheme(next);
+  state.execConfig = { ...state.execConfig, uiTheme: next };
+  updateThemeToggleUI(resolved);
+
+  const res = await sendToBackground(MSG.SAVE_EXEC_CONFIG, { uiTheme: next });
+  if (!res.ok) {
+    showToast(res.error || '保存主题偏好失败', 'error');
+    return;
+  }
+  if (res.data?.execConfig?.uiTheme) {
+    state.execConfig = { ...state.execConfig, uiTheme: res.data.execConfig.uiTheme };
+  }
+  showToast(resolved === 'dark' ? '已切换至深色模式' : '已切换至浅色模式', 'ok');
+}
+
+// 使用说明底部嵌入同源完整免责声明 & 初始化首次使用两步强门禁
+renderEmbeddedDisclaimer(els.guideDisclaimerSlot);
+
+const firstRunGate = createFirstRunGate({
+  guideModal: els.guideModal,
+  guideBody: els.guideBody,
+  guideModalFoot: els.guideFoot,
+  guideTriggerBtn: els.btnOpenGuide,
+  currentSurface: 'options',
+  onAcceptDisclaimer: async () => {
+    const res = await sendToBackground(MSG.UPDATE_ONBOARDING, { disclaimerAccepted: true });
+    if (res.ok && res.data?.onboarding) {
+      state.onboarding = res.data.onboarding;
+      renderHeaderMeta();
+    }
+    return res;
+  },
+  onCompleteGuide: async () => {
+    const res = await sendToBackground(MSG.UPDATE_ONBOARDING, { guideViewed: true });
+    if (res.ok) {
+      if (res.data?.onboarding) {
+        state.onboarding = res.data.onboarding;
+      }
+      renderHeaderMeta();
+      showToast('已完成免责声明与使用说明确认，欢迎正式使用', 'ok');
+    }
+    return res;
+  },
+  onOpenGuide: ({ mandatory }) => {
+    if (!mandatory) {
+      els.btnGuideOk?.focus();
+    }
+  }
+});
+
+function openGuideModal() {
+  firstRunGate.openGuide();
+}
+
+function closeGuideModal() {
+  if (firstRunGate.isMandatoryGuideOpen()) return;
+  firstRunGate.closeGuide();
 }
 
 function showDataFeedback(message, isOk = true) {
@@ -156,7 +344,9 @@ function formatAliasMap(map = {}) {
   for (const [canonical, aliases] of Object.entries(map || {})) {
     const key = cleanText(canonical);
     if (!key) continue;
-    const list = Array.isArray(aliases) ? aliases.map(cleanText).filter(Boolean) : parseKeywordList(aliases);
+    const list = Array.isArray(aliases)
+      ? aliases.map(cleanText).filter(Boolean)
+      : parseKeywordList(aliases);
     if (list.length > 0) {
       lines.push(`${key}=${list.join(',')}`);
     }
@@ -197,15 +387,235 @@ function renderHeaderMeta() {
     : '求职条件：待确认';
   els.profilePill.className = `meta-pill ${confirmed ? 'is-teal' : 'is-warn'}`;
 
+  const disclaimerText = state.onboarding?.disclaimerAccepted ? '已同意' : '未同意';
+  const guideText = state.onboarding?.guideViewed ? '已查看' : '未查看';
   const riskText = state.execConfig.riskAcknowledged ? '已确认' : '未确认';
   const greetingText = state.execConfig.bossGreetingConfirmed ? '已确认' : '未确认';
-  els.cfgOnboardingStatus.textContent = `首次风险确认：${riskText} ｜ BOSS 官方默认招呼语确认：${greetingText}（可在侧边栏完成首次确认）`;
+  els.cfgOnboardingStatus.textContent =
+    `免责声明：${disclaimerText} ｜ 使用说明：${guideText} ｜ 首次风险确认：${riskText} ｜ BOSS 官方默认招呼语确认：${greetingText}（可在侧边栏完成首次风险与招呼语确认）`;
+}
+
+function clampTenths(value, min, max, fallback) {
+  return Math.round(clamp(value, min, max, fallback) * 10) / 10;
+}
+
+function normalizeSessionLimitInput(raw) {
+  if (raw === null || raw === undefined) return DEFAULT_EXEC_CONFIG.sessionLimit;
+  const text = String(raw).trim();
+  if (!text) return DEFAULT_EXEC_CONFIG.sessionLimit;
+  const num = Number(text);
+  if (!Number.isFinite(num) || num <= 0) return DEFAULT_EXEC_CONFIG.sessionLimit;
+  return clamp(
+    Math.round(num),
+    HARD_LIMITS.MIN_SESSION_LIMIT,
+    HARD_LIMITS.MAX_SESSION_LIMIT,
+    DEFAULT_EXEC_CONFIG.sessionLimit
+  );
+}
+
+/* ================= 表单快照序列化（用于精准脏检测） ================= */
+function serializeWeightsSectionFromForm() {
+  const weights = {};
+  for (const key of WEIGHT_KEYS) {
+    weights[key] = els.weights[key].value.trim();
+  }
+  return JSON.stringify({
+    weights,
+    thCandidate: els.thCandidate.value.trim(),
+    thAutosend: els.thAutosend.value.trim(),
+    thCompleteness: els.thCompleteness.value.trim()
+  });
+}
+
+function serializeRulesSectionFromForm() {
+  return JSON.stringify({
+    reqPosition: els.reqPosition.checked,
+    reqCity: els.reqCity.checked,
+    reqSalary: els.reqSalary.checked,
+    reqExperience: els.reqExperience.checked,
+    reqEducation: els.reqEducation.checked,
+    reqStrictMissing: els.reqStrictMissing.checked,
+    reqSkills: parseKeywordList(els.reqSkills.value),
+    excTitle: parseKeywordList(els.excTitle.value),
+    excCompany: parseKeywordList(els.excCompany.value),
+    excDesc: parseKeywordList(els.excDesc.value),
+    excCities: parseKeywordList(els.excCities.value),
+    excMinSalary: els.excMinSalary.value.trim(),
+    excWorkModes: parseKeywordList(els.excWorkModes.value)
+  });
+}
+
+function serializeAliasesSectionFromForm() {
+  return JSON.stringify({
+    enableBuiltinPositionAliases: els.ruleBuiltinPosAliases.checked,
+    positions: parseAliasText(els.aliasPositions.value),
+    skills: parseAliasText(els.aliasSkills.value),
+    cities: parseAliasText(els.aliasCities.value)
+  });
+}
+
+function serializeExecSectionFromForm() {
+  return JSON.stringify({
+    dailyLimit: els.cfgDailyLimit.value.trim(),
+    minInterval: els.cfgMinInterval.value.trim(),
+    maxInterval: els.cfgMaxInterval.value.trim(),
+    onlyComplete: els.cfgOnlyComplete.checked,
+    stopOnFailure: els.cfgStopOnFailure.checked,
+    confirmBeforeStart: els.cfgConfirmBeforeStart.checked,
+    showBadges: els.cfgShowBadges.checked,
+    autoDetectReplies: els.cfgAutoDetectReplies.checked,
+    logRetention: els.cfgLogRetention.value.trim(),
+    accountNote: cleanText(els.cfgAccountNote.value),
+    sessionLimit: els.cfgSessionLimit.value.trim(),
+    maxEmptyScrolls: els.cfgMaxEmptyScrolls.value.trim(),
+    cardSwitchDelay: els.cfgCardSwitchDelay.value.trim(),
+    maxParseFailures: els.cfgMaxParseFailures.value.trim(),
+    detailSyncTimeout: els.cfgDetailSyncTimeout.value.trim(),
+    modalConfirmTimeout: els.cfgModalConfirmTimeout.value.trim(),
+    scrollWaitTimeout: els.cfgScrollWaitTimeout.value.trim()
+  });
+}
+
+function captureRulesBaselines() {
+  state.baselines.weights = serializeWeightsSectionFromForm();
+  state.baselines.rules = serializeRulesSectionFromForm();
+  state.baselines.aliases = serializeAliasesSectionFromForm();
+}
+
+function captureExecBaseline() {
+  state.baselines.exec = serializeExecSectionFromForm();
+}
+
+function updateDirtyIndicators() {
+  state.dirty.weights = serializeWeightsSectionFromForm() !== state.baselines.weights;
+  state.dirty.rules = serializeRulesSectionFromForm() !== state.baselines.rules;
+  state.dirty.aliases = serializeAliasesSectionFromForm() !== state.baselines.aliases;
+  state.dirty.exec = serializeExecSectionFromForm() !== state.baselines.exec;
+
+  state.rulesDirty = state.dirty.weights || state.dirty.rules || state.dirty.aliases;
+  state.execDirty = state.dirty.exec;
+
+  const dotMap = {
+    'sec-weights': state.dirty.weights,
+    'sec-rules': state.dirty.rules,
+    'sec-aliases': state.dirty.aliases,
+    'sec-exec': state.dirty.exec
+  };
+  for (const [secId, isDirty] of Object.entries(dotMap)) {
+    const dot = document.querySelector(`.dirty-dot[data-dirty-for="${secId}"]`);
+    if (dot) dot.classList.toggle('is-show', isDirty);
+  }
+
+  const anyDirty = state.rulesDirty || state.execDirty;
+  els.floatBar.classList.toggle('is-hidden', !anyDirty);
+  els.floatBar.setAttribute('aria-hidden', anyDirty ? 'false' : 'true');
+  els.page.classList.toggle('has-dirty-bar', anyDirty);
+
+  if (anyDirty) {
+    const changedLabels = [];
+    if (state.dirty.weights) changedLabels.push('权重与阈值');
+    if (state.dirty.rules) changedLabels.push('必需与排除');
+    if (state.dirty.aliases) changedLabels.push('规则词典别名');
+    if (state.dirty.exec) changedLabels.push('执行限额与高级');
+    els.floatMsg.textContent = `未保存改动：${changedLabels.join('、')}`;
+  }
+}
+
+/* ================= 渲染表单与六维权重联动 ================= */
+function syncPresetButtonsState(values) {
+  const presetBtns = [
+    { key: 'balanced', btn: els.btnResetWeights },
+    { key: 'tech', btn: els.btnPresetTech },
+    { key: 'strictTitle', btn: els.btnPresetStrictTitle }
+  ];
+  for (const { key, btn } of presetBtns) {
+    if (!btn) continue;
+    const preset = WEIGHT_PRESETS[key];
+    const isMatch = WEIGHT_KEYS.every((dim) => Number(values[dim]) === preset[dim]);
+    btn.classList.toggle('btn-soft', isMatch);
+    btn.classList.toggle('btn-outline', !isMatch);
+    btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+  }
+}
+
+function updateWeightPreview() {
+  let sum = 0;
+  let invalid = false;
+  const values = {};
+
+  for (const key of WEIGHT_KEYS) {
+    const rawText = els.weights[key].value.trim();
+    const num = rawText === '' ? 0 : Number(rawText);
+    if (!Number.isFinite(num) || num < 0) {
+      invalid = true;
+      values[key] = 0;
+    } else {
+      values[key] = num;
+      sum += num;
+    }
+
+    // 同步滑块位置（钳位到 0~100 避免越界）
+    const rangeEl = els.weightRanges[key];
+    if (rangeEl) {
+      rangeEl.value = String(clamp(Math.round(values[key]), 0, 100, 0));
+    }
+  }
+
+  const isEmpty = invalid || sum <= 0;
+  els.stackedBar?.classList.toggle('is-empty', isEmpty);
+
+  for (const key of WEIGHT_KEYS) {
+    const pct = sum > 0 && !invalid ? (values[key] / sum) * 100 : 0;
+    const pctText = `${pct.toFixed(1)}%`;
+    els.weightPcts[key].textContent = pctText;
+    if (els.weightLegendPcts[key]) {
+      els.weightLegendPcts[key].textContent = pctText;
+    }
+    const seg = els.stackedBar?.querySelector(`[data-seg="${key}"]`);
+    if (seg) {
+      seg.style.width = `${pct.toFixed(2)}%`;
+      seg.style.opacity = pct > 0 ? '1' : '0';
+      seg.title = `${WEIGHT_LABELS[key]}：${pctText}`;
+    }
+  }
+
+  if (invalid) {
+    els.weightSumHint.textContent = '权重必须为非负数字，请修正负数或非法值。';
+    els.weightSumHint.classList.add('is-error');
+  } else if (sum <= 0) {
+    els.weightSumHint.textContent = '权重总和为 0（已拦截）：请至少为一个维度设置大于 0 的权重。';
+    els.weightSumHint.classList.add('is-error');
+  } else {
+    els.weightSumHint.textContent = `当前权重总和：${Math.round(sum * 10) / 10}（系统已按上方百分比与彩条自动归一化）`;
+    els.weightSumHint.classList.remove('is-error');
+  }
+
+  syncPresetButtonsState(values);
+}
+
+function applyWeightPreset(presetKey, toastLabel) {
+  const preset = WEIGHT_PRESETS[presetKey];
+  if (!preset) return;
+  for (const key of WEIGHT_KEYS) {
+    els.weights[key].value = String(preset[key]);
+    if (els.weightRanges[key]) {
+      els.weightRanges[key].value = String(preset[key]);
+    }
+  }
+  updateWeightPreview();
+  runRealtimeConflictCheck();
+  updateDirtyIndicators();
+  showToast(`已切换「${toastLabel}」权重策略（保存后生效）`, 'info');
 }
 
 function renderRulesToForm(rules) {
   const w = rules?.weights || DEFAULT_RULES.weights;
   for (const key of WEIGHT_KEYS) {
-    els.weights[key].value = String(w[key] ?? DEFAULT_RULES.weights[key]);
+    const val = w[key] ?? DEFAULT_RULES.weights[key];
+    els.weights[key].value = String(val);
+    if (els.weightRanges[key]) {
+      els.weightRanges[key].value = String(clamp(Math.round(Number(val) || 0), 0, 100, 0));
+    }
   }
   updateWeightPreview();
 
@@ -236,24 +646,8 @@ function renderRulesToForm(rules) {
   els.aliasPositions.value = formatAliasMap(aliases.positions);
   els.aliasSkills.value = formatAliasMap(aliases.skills);
   els.aliasCities.value = formatAliasMap(aliases.cities);
-}
 
-function clampTenths(value, min, max, fallback) {
-  return Math.round(clamp(value, min, max, fallback) * 10) / 10;
-}
-
-function normalizeSessionLimitInput(raw) {
-  if (raw === null || raw === undefined) return DEFAULT_EXEC_CONFIG.sessionLimit;
-  const text = String(raw).trim();
-  if (!text) return DEFAULT_EXEC_CONFIG.sessionLimit;
-  const num = Number(text);
-  if (!Number.isFinite(num) || num <= 0) return DEFAULT_EXEC_CONFIG.sessionLimit;
-  return clamp(
-    Math.round(num),
-    HARD_LIMITS.MIN_SESSION_LIMIT,
-    HARD_LIMITS.MAX_SESSION_LIMIT,
-    DEFAULT_EXEC_CONFIG.sessionLimit
-  );
+  captureRulesBaselines();
 }
 
 function renderExecConfigToForm(cfg) {
@@ -334,6 +728,8 @@ function renderExecConfigToForm(cfg) {
   els.cfgDetailSyncTimeout.value = detailSyncTimeoutSec.toFixed(1);
   els.cfgModalConfirmTimeout.value = modalConfirmTimeoutSec.toFixed(1);
   els.cfgScrollWaitTimeout.value = scrollWaitTimeoutSec.toFixed(1);
+
+  captureExecBaseline();
 }
 
 function readCandidateRulesFromForm() {
@@ -380,55 +776,114 @@ function readCandidateRulesFromForm() {
   };
 }
 
-function updateWeightPreview() {
-  let sum = 0;
-  let invalid = false;
-  const values = {};
-
+/* ================= 冲突校验与联动脉冲定位 ================= */
+function resolveConflictTargetId(errText = '') {
+  const text = String(errText || '');
   for (const key of WEIGHT_KEYS) {
-    const num = Number(els.weights[key].value || 0);
-    if (!Number.isFinite(num) || num < 0) {
-      invalid = true;
-      values[key] = 0;
-    } else {
-      values[key] = num;
-      sum += num;
+    if (text.includes(`「${key}」`) || text.includes(WEIGHT_LABELS[key])) {
+      return `w-${key}`;
+    }
+  }
+  if (text.includes('权重')) return 'weights-grid';
+  if (text.includes('阈值倒挂')) return 'th-autosend';
+  if (text.includes('候选最低分')) return 'th-candidate';
+  if (text.includes('自动沟通最低分')) return 'th-autosend';
+  if (text.includes('完整度')) return 'th-completeness';
+  if (text.includes('阈值')) return 'thresholds-group';
+  if (text.includes('必备技能')) return 'req-skills';
+  if (text.includes('排除标题') || text.includes('目标岗位')) return 'exc-title';
+  if (text.includes('排除公司')) return 'exc-company';
+  if (text.includes('排除职责') || text.includes('排除描述')) return 'exc-desc';
+  if (text.includes('排除城市') || text.includes('期望城市')) return 'exc-cities';
+  if (text.includes('排除薪资') || text.includes('薪资底线') || text.includes('薪资')) {
+    return 'exc-min-salary';
+  }
+  if (text.includes('工作方式')) return 'exc-work-modes';
+  if (text.includes('别名')) return 'sec-aliases';
+  return 'sec-weights';
+}
+
+function locateAndPulseElement(targetId) {
+  const rawEl = document.getElementById(targetId);
+  if (!rawEl) return;
+
+  const containerEl =
+    rawEl.closest?.('.weight-item') ||
+    rawEl.closest?.('.field') ||
+    rawEl;
+
+  containerEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+  if (
+    rawEl instanceof HTMLInputElement ||
+    rawEl instanceof HTMLTextAreaElement ||
+    rawEl instanceof HTMLSelectElement
+  ) {
+    try {
+      rawEl.focus({ preventScroll: true });
+    } catch {
+      rawEl.focus();
     }
   }
 
-  for (const key of WEIGHT_KEYS) {
-    const pct = sum > 0 ? (values[key] / sum) * 100 : 0;
-    els.weightPcts[key].textContent = `${pct.toFixed(1)}%`;
+  if (activePulseEl) {
+    activePulseEl.classList.remove('is-locate-pulse');
+  }
+  if (activePulseTimer) {
+    clearTimeout(activePulseTimer);
+  }
+  // 强制重排以重新触发脉冲动画
+  void containerEl.offsetWidth;
+  containerEl.classList.add('is-locate-pulse');
+  activePulseEl = containerEl;
+  activePulseTimer = setTimeout(() => {
+    containerEl.classList.remove('is-locate-pulse');
+    if (activePulseEl === containerEl) activePulseEl = null;
+  }, 1700);
+}
+
+function renderConflictList(errors = []) {
+  state.lastConflicts = Array.isArray(errors) ? [...errors] : [];
+  const count = state.lastConflicts.length;
+
+  if (els.validationPill && els.validationText) {
+    els.validationPill.classList.toggle('is-error', count > 0);
+    els.validationPill.classList.toggle('is-valid', count === 0);
+    els.validationText.textContent = count > 0 ? `存在 ${count} 项冲突` : '配置无冲突';
+    els.validationPill.title =
+      count > 0 ? '点击跳转到冲突列表并定位修正' : '当前匹配规则与求职条件无冲突';
   }
 
-  if (invalid) {
-    els.weightSumHint.textContent = '权重必须为非负数字，请修正负数或非法值。';
-    els.weightSumHint.classList.add('is-error');
-  } else if (sum <= 0) {
-    els.weightSumHint.textContent = '权重总和为 0（已拦截）：请至少为一个维度设置大于 0 的权重。';
-    els.weightSumHint.classList.add('is-error');
-  } else {
-    els.weightSumHint.textContent = `当前权重总和：${Math.round(sum * 10) / 10}（系统已按上方百分比自动归一化）`;
-    els.weightSumHint.classList.remove('is-error');
+  if (count === 0) {
+    els.conflictBanner.hidden = true;
+    els.conflictList.innerHTML = '';
+    return;
   }
+
+  els.conflictBanner.hidden = false;
+  els.conflictList.innerHTML = state.lastConflicts
+    .map((err) => {
+      const targetId = resolveConflictTargetId(err);
+      return (
+        `<li>` +
+        `<button type="button" class="conflict-item-btn" data-conflict-target="${escapeHtml(targetId)}">` +
+        `<span class="conflict-item-text">${escapeHtml(err)}</span>` +
+        `<span class="conflict-locate-tag">点击定位 →</span>` +
+        `</button>` +
+        `</li>`
+      );
+    })
+    .join('');
 }
 
 function runRealtimeConflictCheck() {
   const candidate = readCandidateRulesFromForm();
   const check = validateRulesConflict(state.profile, candidate);
-
-  if (check.valid) {
-    els.conflictBanner.hidden = true;
-    els.conflictList.innerHTML = '';
-  } else {
-    els.conflictBanner.hidden = false;
-    els.conflictList.innerHTML = check.errors
-      .map((err) => `<li>${escapeHtml(err)}</li>`)
-      .join('');
-  }
+  renderConflictList(check.valid ? [] : check.errors);
   return { candidate, check };
 }
 
+/* ================= 数据加载与保存 ================= */
 async function loadAllSettings() {
   const res = await sendToBackground(MSG.GET_STATE_SNAPSHOT);
   if (!res.ok) {
@@ -439,43 +894,52 @@ async function loadAllSettings() {
   state.profile = snap.profile || { ...DEFAULT_PROFILE };
   state.rules = snap.rules || state.rules;
   state.execConfig = snap.execConfig || { ...DEFAULT_EXEC_CONFIG };
+  state.onboarding = snap.onboarding || state.onboarding;
+
+  const resolvedTheme = applyTheme(state.execConfig.uiTheme || 'light');
+  updateThemeToggleUI(resolvedTheme);
 
   renderHeaderMeta();
   renderRulesToForm(state.rules);
   renderExecConfigToForm(state.execConfig);
   runRealtimeConflictCheck();
+  updateDirtyIndicators();
+  firstRunGate.sync(state.onboarding);
 }
 
-async function handleSaveRules() {
+async function handleSaveRules({ silentSuccessToast = false } = {}) {
   updateWeightPreview();
   const { candidate, check } = runRealtimeConflictCheck();
   if (!check.valid) {
     els.conflictBanner.scrollIntoView({ behavior: 'smooth', block: 'center' });
     showToast('存在规则冲突或非法参数，请先修正红色告警项', 'error');
-    return;
+    return { ok: false, blockedByConflict: true };
   }
 
   els.btnSaveRules.disabled = true;
   try {
     const res = await sendToBackground(MSG.SAVE_RULES, candidate);
     if (!res.ok) {
-      els.conflictBanner.hidden = false;
-      els.conflictList.innerHTML = `<li>${escapeHtml(res.error || '保存匹配规则失败')}</li>`;
+      renderConflictList([res.error || '保存匹配规则失败']);
       els.conflictBanner.scrollIntoView({ behavior: 'smooth', block: 'center' });
       showToast(res.error || '保存匹配规则失败', 'error');
-      return;
+      return { ok: false };
     }
 
     state.rules = res.data?.rules || candidate;
     renderRulesToForm(state.rules);
     runRealtimeConflictCheck();
+    updateDirtyIndicators();
 
     const warns = res.data?.warnings || [];
-    if (warns.length > 0) {
-      showToast(`规则已保存（提示：${warns[0]}）`, 'warn');
-    } else {
-      showToast('匹配规则已保存并生效', 'ok');
+    if (!silentSuccessToast) {
+      if (warns.length > 0) {
+        showToast(`规则已保存（提示：${warns[0]}）`, 'warn');
+      } else {
+        showToast('匹配规则已保存并生效', 'ok');
+      }
     }
+    return { ok: true, warnings: warns };
   } finally {
     els.btnSaveRules.disabled = false;
   }
@@ -493,7 +957,7 @@ function clampIntOrDefault(raw, min, max, fallback) {
   return clamp(Math.round(raw), min, max, fallback);
 }
 
-async function handleSaveExecConfig() {
+async function handleSaveExecConfig({ silentSuccessToast = false } = {}) {
   const rawDaily = readOptionalNumber(els.cfgDailyLimit);
   const rawMin = readOptionalNumber(els.cfgMinInterval);
   const rawMax = readOptionalNumber(els.cfgMaxInterval);
@@ -615,24 +1079,90 @@ async function handleSaveExecConfig() {
     const res = await sendToBackground(MSG.SAVE_EXEC_CONFIG, payload);
     if (!res.ok) {
       showToast(res.error || '保存执行配置失败', 'error');
-      return;
+      return { ok: false };
     }
     state.execConfig = res.data?.execConfig || { ...state.execConfig, ...payload };
     // 强制将钳位规范化后的真实值回写到 DOM
     renderExecConfigToForm(state.execConfig);
     renderHeaderMeta();
+    updateDirtyIndicators();
 
-    showToast(
-      adjusted
-        ? '执行配置已保存（超范围参数已按安全护栏自动钳位并回写输入框）'
-        : '执行配置已保存并生效',
-      adjusted ? 'warn' : 'ok'
-    );
+    if (!silentSuccessToast) {
+      showToast(
+        adjusted
+          ? '执行配置已保存（超范围参数已按安全护栏自动钳位并回写输入框）'
+          : '执行配置已保存并生效',
+        adjusted ? 'warn' : 'ok'
+      );
+    }
+    return { ok: true, adjusted };
   } finally {
     els.btnSaveExec.disabled = false;
   }
 }
 
+function handleDiscardAllChanges() {
+  renderRulesToForm(state.rules);
+  renderExecConfigToForm(state.execConfig);
+  runRealtimeConflictCheck();
+  updateDirtyIndicators();
+  showToast('已放弃未保存的更改并还原表单', 'info');
+}
+
+async function handleSaveAllChanges() {
+  if (state.savingAll) return;
+  const needRules = state.rulesDirty;
+  const needExec = state.execDirty;
+  if (!needRules && !needExec) return;
+
+  // 若有规则变更先校验冲突，冲突时立即阻断并定位到首个冲突字段
+  if (needRules) {
+    updateWeightPreview();
+    const { check } = runRealtimeConflictCheck();
+    if (!check.valid) {
+      const firstErr = check.errors[0] || '请修正红色告警项';
+      const firstTarget = resolveConflictTargetId(firstErr);
+      showToast(`无法保存：${firstErr}`, 'error');
+      locateAndPulseElement(firstTarget);
+      return;
+    }
+  }
+
+  state.savingAll = true;
+  els.btnSaveAll.disabled = true;
+  els.btnDiscardAll.disabled = true;
+  try {
+    let rulesWarnings = [];
+    let execAdjusted = false;
+
+    if (needRules) {
+      const rRes = await handleSaveRules({ silentSuccessToast: true });
+      if (!rRes.ok) return;
+      rulesWarnings = rRes.warnings || [];
+    }
+
+    if (needExec) {
+      const eRes = await handleSaveExecConfig({ silentSuccessToast: true });
+      if (!eRes.ok) return;
+      execAdjusted = Boolean(eRes.adjusted);
+    }
+
+    if (execAdjusted) {
+      showToast('全部变更已保存（超范围执行参数已按安全护栏自动钳位并回写）', 'warn');
+    } else if (rulesWarnings.length > 0) {
+      showToast(`全部变更已保存（提示：${rulesWarnings[0]}）`, 'warn');
+    } else {
+      showToast('全部配置变更已保存并生效', 'ok');
+    }
+  } finally {
+    state.savingAll = false;
+    els.btnSaveAll.disabled = false;
+    els.btnDiscardAll.disabled = false;
+    updateDirtyIndicators();
+  }
+}
+
+/* ================= 备份导出/导入与安全清理 ================= */
 async function handleExportAll() {
   showDataFeedback('');
   const res = await sendToBackground(MSG.EXPORT_ALL_DATA);
@@ -734,14 +1264,148 @@ async function handleDoClearRecords() {
   }
 }
 
+/* ================= 左侧目录 ScrollSpy 高亮 ================= */
+function setActiveNav(secId) {
+  if (!els.nav) return;
+  const links = els.nav.querySelectorAll('.opt-nav-item[data-sec]');
+  for (const link of links) {
+    const active = link.dataset.sec === secId;
+    link.classList.toggle('is-active', active);
+    if (active) {
+      link.setAttribute('aria-current', 'true');
+    } else {
+      link.removeAttribute('aria-current');
+    }
+  }
+}
+
+function initScrollSpy() {
+  const sections = SECTION_IDS.map((id) => document.getElementById(id)).filter(Boolean);
+  if (sections.length === 0) return;
+
+  let rafId = 0;
+
+  function computeActiveSection() {
+    rafId = 0;
+    const isNarrow = window.innerWidth < 860;
+    const anchorTop = isNarrow ? 170 : 96;
+    const docEl = document.documentElement;
+    const nearBottom =
+      window.scrollY + window.innerHeight >= docEl.scrollHeight - 24;
+
+    if (nearBottom) {
+      setActiveNav(sections[sections.length - 1].id);
+      return;
+    }
+
+    let currentId = sections[0].id;
+    for (const sec of sections) {
+      const rect = sec.getBoundingClientRect();
+      if (rect.top <= anchorTop) {
+        currentId = sec.id;
+      } else {
+        break;
+      }
+    }
+    setActiveNav(currentId);
+  }
+
+  const onScrollOrResize = () => {
+    if (rafId) return;
+    rafId = window.requestAnimationFrame(computeActiveSection);
+  };
+
+  window.addEventListener('scroll', onScrollOrResize, { passive: true });
+  window.addEventListener('resize', onScrollOrResize, { passive: true });
+
+  if (els.nav) {
+    els.nav.addEventListener('click', (event) => {
+      const link = event.target?.closest?.('.opt-nav-item[data-sec]');
+      if (!link) return;
+      const targetId = link.dataset.sec;
+      const targetEl = document.getElementById(targetId);
+      if (targetEl) {
+        event.preventDefault();
+        setActiveNav(targetId);
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        try {
+          history.replaceState(null, '', `#${targetId}`);
+        } catch {
+          // 忽略受限环境下的 history 修改
+        }
+      }
+    });
+  }
+
+  computeActiveSection();
+}
+
+/* ================= 事件绑定 ================= */
 function bindEvents() {
+  // 主题与使用说明
+  els.btnToggleTheme?.addEventListener('click', handleToggleTheme);
+  els.btnOpenGuide?.addEventListener('click', openGuideModal);
+  els.btnCloseGuide?.addEventListener('click', closeGuideModal);
+  els.btnGuideOk?.addEventListener('click', closeGuideModal);
+  els.guideModal?.addEventListener('click', (event) => {
+    if (event.target === els.guideModal) {
+      closeGuideModal();
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && els.guideModal && !els.guideModal.hidden) {
+      closeGuideModal();
+    }
+  });
+
+  // 左侧校验状态胶囊点击跳转到冲突横幅
+  els.validationPill?.addEventListener('click', () => {
+    if (state.lastConflicts.length > 0 && !els.conflictBanner.hidden) {
+      els.conflictBanner.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+
+  // 冲突列表项点击定位
+  els.conflictList?.addEventListener('click', (event) => {
+    const btn = event.target?.closest?.('.conflict-item-btn[data-conflict-target]');
+    if (!btn) return;
+    const targetId = btn.dataset.conflictTarget;
+    if (targetId) {
+      locateAndPulseElement(targetId);
+    }
+  });
+
+  // 权重数字框与滑块双向联动
   for (const key of WEIGHT_KEYS) {
     els.weights[key].addEventListener('input', () => {
       updateWeightPreview();
       runRealtimeConflictCheck();
+      updateDirtyIndicators();
     });
+
+    const rangeEl = els.weightRanges[key];
+    if (rangeEl) {
+      rangeEl.addEventListener('input', () => {
+        els.weights[key].value = rangeEl.value;
+        updateWeightPreview();
+        runRealtimeConflictCheck();
+        updateDirtyIndicators();
+      });
+    }
   }
 
+  // 3 个权重策略预设按钮（#btn-reset-weights 复用为「均衡默认」）
+  els.btnResetWeights?.addEventListener('click', () => {
+    applyWeightPreset('balanced', '均衡默认');
+  });
+  els.btnPresetTech?.addEventListener('click', () => {
+    applyWeightPreset('tech', '技术栈优先');
+  });
+  els.btnPresetStrictTitle?.addEventListener('click', () => {
+    applyWeightPreset('strictTitle', '精准卡岗名');
+  });
+
+  // 规则表单变更监听（第 1~3 节）
   const ruleInputs = [
     els.thCandidate,
     els.thAutosend,
@@ -764,23 +1428,47 @@ function bindEvents() {
     els.aliasSkills,
     els.aliasCities
   ];
+  const onRuleFieldChange = () => {
+    runRealtimeConflictCheck();
+    updateDirtyIndicators();
+  };
   for (const input of ruleInputs) {
-    input.addEventListener('input', runRealtimeConflictCheck);
-    input.addEventListener('change', runRealtimeConflictCheck);
+    input.addEventListener('input', onRuleFieldChange);
+    input.addEventListener('change', onRuleFieldChange);
   }
 
-  els.btnResetWeights.addEventListener('click', () => {
-    for (const key of WEIGHT_KEYS) {
-      els.weights[key].value = String(DEFAULT_RULES.weights[key]);
-    }
-    updateWeightPreview();
-    runRealtimeConflictCheck();
-    showToast('已恢复默认 6 维权重（点击「保存匹配规则」后生效）', 'info');
-  });
+  // 执行配置表单变更监听（第 4 节）
+  const execInputs = [
+    els.cfgDailyLimit,
+    els.cfgMinInterval,
+    els.cfgMaxInterval,
+    els.cfgOnlyComplete,
+    els.cfgStopOnFailure,
+    els.cfgConfirmBeforeStart,
+    els.cfgShowBadges,
+    els.cfgAutoDetectReplies,
+    els.cfgLogRetention,
+    els.cfgAccountNote,
+    els.cfgSessionLimit,
+    els.cfgMaxEmptyScrolls,
+    els.cfgCardSwitchDelay,
+    els.cfgMaxParseFailures,
+    els.cfgDetailSyncTimeout,
+    els.cfgModalConfirmTimeout,
+    els.cfgScrollWaitTimeout
+  ];
+  for (const input of execInputs) {
+    input.addEventListener('input', updateDirtyIndicators);
+    input.addEventListener('change', updateDirtyIndicators);
+  }
 
-  els.btnSaveRules.addEventListener('click', handleSaveRules);
-  els.btnSaveExec.addEventListener('click', handleSaveExecConfig);
+  // 分区保存 & 悬浮栏操作
+  els.btnSaveRules.addEventListener('click', () => handleSaveRules());
+  els.btnSaveExec.addEventListener('click', () => handleSaveExecConfig());
+  els.btnDiscardAll?.addEventListener('click', handleDiscardAllChanges);
+  els.btnSaveAll?.addEventListener('click', handleSaveAllChanges);
 
+  // 备份与清理
   els.btnExportAll.addEventListener('click', handleExportAll);
   els.btnImportAll.addEventListener('click', () => els.inputImportFile.click());
   els.inputImportFile.addEventListener('change', handleImportFileSelected);
@@ -793,20 +1481,46 @@ function bindEvents() {
   });
   els.btnDoClearRecords.addEventListener('click', handleDoClearRecords);
 
+  // 跨页配置变更同步（含远端主题同步，绝不误冲未保存表单）
   if (chrome.runtime?.onMessage?.addListener) {
     chrome.runtime.onMessage.addListener((message) => {
       if (message?.type === MSG.EVT_CONFIG_UPDATED) {
         const payload = message.payload || {};
         if (payload.profile) state.profile = payload.profile;
-        if (payload.execConfig) state.execConfig = payload.execConfig;
+        if (payload.onboarding) {
+          state.onboarding = payload.onboarding;
+          firstRunGate.sync(state.onboarding);
+        }
+        if (payload.execConfig) {
+          const prevTheme = state.execConfig?.uiTheme;
+          const nextTheme = payload.execConfig.uiTheme || 'light';
+          state.execConfig = payload.execConfig;
+          if (nextTheme !== prevTheme || document.documentElement?.dataset?.themePref !== nextTheme) {
+            const resolved = applyTheme(nextTheme);
+            updateThemeToggleUI(resolved);
+          }
+          if (
+            payload.reason !== 'ui_theme_changed' &&
+            payload.reason !== 'onboarding_updated' &&
+            !state.execDirty
+          ) {
+            renderExecConfigToForm(state.execConfig);
+          }
+        }
         if (payload.rules) {
-          state.rules.exclude = {
-            ...state.rules.exclude,
-            manualJobIds: payload.rules.exclude?.manualJobIds || state.rules.exclude.manualJobIds
-          };
+          if (!state.rulesDirty) {
+            state.rules = payload.rules;
+            renderRulesToForm(state.rules);
+          } else {
+            state.rules.exclude = {
+              ...state.rules.exclude,
+              manualJobIds: payload.rules.exclude?.manualJobIds || state.rules.exclude.manualJobIds
+            };
+          }
         }
         renderHeaderMeta();
         runRealtimeConflictCheck();
+        updateDirtyIndicators();
       }
     });
   }
@@ -837,132 +1551,15 @@ function attachOptionsErrorLogger() {
   });
 }
 
-function initHelpTooltips() {
-  const popover = document.createElement('div');
-  popover.className = 'help-tooltip-popover';
-  popover.setAttribute('role', 'tooltip');
-  popover.hidden = true;
-  document.body.appendChild(popover);
-
-  let activeTrigger = null;
-
-  function positionPopover(trigger) {
-    const tipText = trigger?.dataset?.tip || '';
-    if (!tipText) {
-      hidePopover();
-      return;
-    }
-    popover.textContent = tipText;
-    popover.style.visibility = 'hidden';
-    popover.hidden = false;
-
-    const triggerRect = trigger.getBoundingClientRect();
-    const tipRect = popover.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const pad = 8;
-    const gap = 8;
-
-    let top = triggerRect.top - tipRect.height - gap;
-    if (top < pad) {
-      top = triggerRect.bottom + gap;
-    }
-    top = clamp(top, pad, Math.max(pad, vh - tipRect.height - pad), pad);
-
-    let left = triggerRect.left + triggerRect.width / 2 - tipRect.width / 2;
-    left = clamp(left, pad, Math.max(pad, vw - tipRect.width - pad), pad);
-
-    popover.style.left = `${Math.round(left)}px`;
-    popover.style.top = `${Math.round(top)}px`;
-    popover.style.visibility = 'visible';
-  }
-
-  function showPopover(trigger) {
-    activeTrigger = trigger;
-    positionPopover(trigger);
-  }
-
-  function hidePopover() {
-    activeTrigger = null;
-    popover.hidden = true;
-    popover.textContent = '';
-  }
-
-  document.addEventListener('mouseover', (event) => {
-    const trigger = event.target?.closest?.('.help-tip[data-tip]');
-    if (trigger && trigger !== activeTrigger) {
-      showPopover(trigger);
-    }
-  });
-
-  document.addEventListener('mouseout', (event) => {
-    if (!activeTrigger) return;
-    const fromTrigger = event.target?.closest?.('.help-tip[data-tip]');
-    if (!fromTrigger || fromTrigger !== activeTrigger) return;
-    const toTrigger = event.relatedTarget?.closest?.('.help-tip[data-tip]');
-    if (toTrigger === activeTrigger) return;
-    if (document.activeElement !== activeTrigger) {
-      hidePopover();
-    }
-  });
-
-  document.addEventListener('focusin', (event) => {
-    const trigger = event.target?.closest?.('.help-tip[data-tip]');
-    if (trigger) {
-      showPopover(trigger);
-    }
-  });
-
-  document.addEventListener('focusout', (event) => {
-    if (!activeTrigger) return;
-    const fromTrigger = event.target?.closest?.('.help-tip[data-tip]');
-    if (fromTrigger === activeTrigger) {
-      hidePopover();
-    }
-  });
-
-  document.addEventListener('click', (event) => {
-    const trigger = event.target?.closest?.('.help-tip[data-tip]');
-    if (trigger) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (activeTrigger === trigger && !popover.hidden) {
-        hidePopover();
-      } else {
-        showPopover(trigger);
-      }
-      return;
-    }
-    if (activeTrigger) {
-      hidePopover();
-    }
-  });
-
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && activeTrigger) {
-      hidePopover();
-    }
-  });
-
-  window.addEventListener(
-    'scroll',
-    () => {
-      if (activeTrigger && !popover.hidden) {
-        positionPopover(activeTrigger);
-      }
-    },
-    true
-  );
-
-  window.addEventListener('resize', () => {
-    if (activeTrigger && !popover.hidden) {
-      positionPopover(activeTrigger);
-    }
-  });
-}
+// 首帧立即初始化主题（从 localStorage 预渲染防闪白并跟随系统变更）
+const themeHandle = initTheme((resolved) => {
+  updateThemeToggleUI(resolved);
+});
+updateThemeToggleUI(themeHandle.resolved);
 
 attachOptionsErrorLogger();
 initHelpTooltips();
 renderVersion();
+initScrollSpy();
 bindEvents();
 loadAllSettings();

@@ -1,9 +1,9 @@
 /**
- * 页面轻量非遮挡角标管理器
+ * 页面轻量非遮挡毛玻璃双段角标管理器
  * 约束：
  * - 仅在侧边栏打开且 showPageBadges !== false 时渲染
  * - 绝不修改平台职位列表顺序、绝不覆盖或隐藏原操作按钮
- * - 纯 DOM textContent 写入，零 innerHTML（无 XSS 风险）
+ * - 纯 DOM createElement + textContent 写入，零 innerHTML（无 XSS 风险）
  * - 侧边栏关闭或停止时立即清理全部角标与样式类
  */
 
@@ -41,6 +41,25 @@ function resolveStatusClass(status) {
   return ALLOWED_STATUS_CLASSES.has(status) ? `bja-badge--${status}` : 'bja-badge--skipped';
 }
 
+function parseValidScore(score, status) {
+  if (status === 'parse_failed') return null;
+  if (score === null || score === undefined || score === '') return null;
+  const num = Number(score);
+  if (!Number.isFinite(num)) return null;
+  return Math.round(num);
+}
+
+function clearElementChildren(el) {
+  if (!el) return;
+  if (typeof el.removeChild === 'function') {
+    while (el.firstChild) {
+      el.removeChild(el.firstChild);
+    }
+  } else {
+    el.textContent = '';
+  }
+}
+
 export class BadgeOverlay {
   constructor(doc = typeof document !== 'undefined' ? document : null, win = typeof window !== 'undefined' ? window : null) {
     this.doc = doc;
@@ -63,7 +82,7 @@ export class BadgeOverlay {
     }
   }
 
-  /** 为单个卡片设置或更新轻量角标 */
+  /** 为单个卡片设置或更新毛玻璃双段轻量角标（零 innerHTML） */
   updateCardBadge(cardEl, status, options = {}) {
     if (!this.enabled || !this.doc || !cardEl || typeof cardEl.querySelector !== 'function') {
       return null;
@@ -91,14 +110,26 @@ export class BadgeOverlay {
     }
 
     const label = resolveStatusLabel(status, options.label);
-    const hasScore = Number.isFinite(Number(options.score));
-    const displayText =
-      hasScore && (status === 'ready' || status === 'needs_confirm' || status === 'skipped')
-        ? `${label} · ${Math.round(Number(options.score))}分`
-        : label;
+    const validScore = parseValidScore(options.score, status);
+    const hasScore = validScore !== null;
 
-    badge.className = `bja-badge ${resolveStatusClass(status)}`;
-    badge.textContent = displayText;
+    badge.className = `bja-badge ${resolveStatusClass(status)} ${hasScore ? 'bja-badge--has-score' : 'bja-badge--no-score'}`;
+    badge.setAttribute?.('data-bja-status', String(status || ''));
+
+    clearElementChildren(badge);
+
+    if (hasScore) {
+      const scoreEl = this.doc.createElement('span');
+      scoreEl.className = 'bja-badge-score';
+      scoreEl.textContent = `${validScore}分`;
+      badge.appendChild(scoreEl);
+    }
+
+    const stateEl = this.doc.createElement('span');
+    stateEl.className = 'bja-badge-state';
+    stateEl.textContent = label;
+    badge.appendChild(stateEl);
+
     if (options.reason) {
       badge.title = String(options.reason);
     } else {
@@ -137,7 +168,7 @@ export class BadgeOverlay {
     }
   }
 
-  /** 将目标卡片平滑滚动到视野并施加短时高亮（不修改卡片布局） */
+  /** 将目标卡片平滑滚动到视野并施加柔和青绿光晕脉冲高亮（不修改卡片布局） */
   highlightCard(cardEl) {
     if (!cardEl) return false;
     this.clearHighlight();

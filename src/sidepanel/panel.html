@@ -3,48 +3,68 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>BOSS 求职辅助助手 - 侧边栏</title>
+  <title>点击沟通Bot - 侧边栏</title>
+  <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="panel.css">
 </head>
 <body>
   <div class="sp-app">
-    <!-- 顶部固定状态条 -->
+    <!-- 紧凑 2 层顶部状态条 -->
     <header class="sp-header">
       <div class="sp-header-top">
         <div class="sp-brand">
           <span class="sp-brand-dot" id="brand-status-dot" aria-hidden="true"></span>
-          <h1 class="sp-brand-title">BOSS 求职辅助助手</h1>
+          <h1 class="sp-brand-title">点击沟通Bot</h1>
           <span class="sp-version" id="sp-version"></span>
         </div>
         <div class="sp-header-actions">
-          <button type="button" class="btn btn-icon" id="btn-refresh-all" title="刷新当前页面与统计状态" aria-label="刷新状态">
-            <span aria-hidden="true">↻</span>
+          <button type="button" class="btn btn-icon" id="btn-refresh-all" title="刷新当前页面与统计状态" aria-label="刷新当前页面与统计状态">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+              <polyline points="21 3 21 9 15 9"></polyline>
+            </svg>
           </button>
-          <button type="button" class="btn btn-ghost btn-xs" id="btn-open-guide">使用说明</button>
-          <button type="button" class="btn btn-ghost btn-xs" id="btn-open-options">规则设置</button>
+          <button type="button" class="btn btn-icon" id="btn-toggle-theme" title="切换深色模式" aria-label="切换浅色或深色主题">
+            <svg class="icon-moon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+          </button>
+          <button type="button" class="btn btn-icon" id="btn-open-guide" title="使用说明与配置指南" aria-label="打开使用说明">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+          </button>
+          <button type="button" class="btn btn-icon" id="btn-open-options" title="打开详细规则设置" aria-label="打开规则设置">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
         </div>
       </div>
 
-      <div class="sp-status-badges">
-        <span class="badge badge-muted" id="badge-page-status" title="当前激活标签页识别状态">检测页面中...</span>
-        <span class="badge badge-muted" id="badge-master-status">总开关：关闭</span>
-        <span class="badge badge-idle" id="badge-exec-status">空闲</span>
+      <!-- 第 2 行：紧凑仪表胶囊条 -->
+      <div class="sp-compact-strip">
+        <div class="sp-strip-left">
+          <span class="badge badge-muted" id="badge-page-status" title="当前激活标签页识别状态">检测中...</span>
+          <span class="badge badge-idle" id="badge-exec-status">待命</span>
+          <span class="badge badge-muted" id="badge-master-status">关</span>
+        </div>
+        <div class="sp-strip-metrics">
+          <span class="strip-metric">今日 <strong id="top-today-progress">0/300</strong></span>
+          <span class="strip-metric">回复 <strong class="rate-val" id="top-response-rate">0.0%</strong></span>
+        </div>
       </div>
 
-      <div class="sp-top-metrics">
-        <div class="top-metric">
-          <div class="top-metric-row">
-            <span class="top-metric-label">今日进度</span>
-            <strong class="top-metric-val" id="top-today-progress">0 / 300</strong>
-          </div>
-          <div class="mini-progress">
-            <div class="mini-progress-fill" id="top-today-bar"></div>
-          </div>
-        </div>
-        <div class="top-metric top-metric-rate">
-          <span class="top-metric-label">累计回复率</span>
-          <strong class="top-metric-val text-teal" id="top-response-rate">0.0%</strong>
-        </div>
+      <!-- 贴底 3px 今日额度渐变细线 -->
+      <div class="sp-hairline-progress" aria-hidden="true">
+        <div class="sp-hairline-fill" id="top-today-bar"></div>
       </div>
     </header>
 
@@ -80,7 +100,7 @@
         <h2 class="onboarding-title">安全边界与默认招呼语确认</h2>
       </div>
       <p class="onboarding-desc">
-        本插件为<strong>零 AI、纯本地规则匹配</strong>工具：所有数据仅存于浏览器本地，不连接外部大模型、不上传账号与简历、不代写也不覆盖招呼语。自动打招呼严格受您监督并遵守每日限额与随机冷却。
+        本插件<strong>所有数据仅保存在当前浏览器本地</strong>：不连接远程服务器、不上传账号与简历、不代写也不覆盖招呼语。自动打招呼严格受您监督并遵守每日限额与随机冷却。
       </p>
       <div class="onboarding-checks">
         <label class="check-item">
@@ -97,11 +117,11 @@
       </div>
     </section>
 
-    <!-- 4 个主 Tab 导航 -->
+    <!-- 4 个平面下划线主 Tab 导航 -->
     <nav class="sp-tabs" role="tablist" aria-label="主功能标签页">
-      <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="exec" id="tab-btn-exec">执行与筛选</button>
+      <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="exec" id="tab-btn-exec">执行筛选</button>
       <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="profile" id="tab-btn-profile">求职条件</button>
-      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="records" id="tab-btn-records">台账与回复率</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="records" id="tab-btn-records">沟通统计</button>
       <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="logs" id="tab-btn-logs">运行日志</button>
     </nav>
 
@@ -124,16 +144,50 @@
             </label>
           </div>
 
-          <div class="exec-actions-grid">
-            <button type="button" class="btn btn-secondary" id="btn-scan-page">扫描当前页</button>
-            <button type="button" class="btn btn-primary" id="btn-start-exec">开始执行</button>
-            <button type="button" class="btn btn-outline" id="btn-pause-resume" disabled>暂停</button>
-            <button type="button" class="btn btn-outline" id="btn-stop-exec" disabled>停止</button>
+          <!-- 状态驱动操作区 A：空闲 / 已停止 / 已完成态 -->
+          <div class="exec-idle-zone" id="exec-idle-zone">
+            <div class="cta-row-idle">
+              <button type="button" class="btn btn-primary" id="btn-start-exec">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                  <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                </svg>
+                <span>开始执行</span>
+              </button>
+              <button type="button" class="btn btn-soft" id="btn-scan-page">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <span>扫描当前页</span>
+              </button>
+            </div>
+            <div class="idle-emergency-row" id="idle-emergency-row" hidden>
+              <button type="button" class="btn-text-danger" id="btn-emergency-stop-idle">一键关闭总开关并紧急停机</button>
+            </div>
           </div>
 
-          <button type="button" class="btn btn-danger btn-block" id="btn-emergency-stop">
-            紧急停止（关闭总开关并立刻中止）
-          </button>
+          <!-- 状态驱动操作区 B：运行 / 冷却 / 滚动 / 暂停 / 阻断态 -->
+          <div class="live-run-box" id="exec-live-zone" hidden>
+            <div class="live-top">
+              <div class="live-countdown-wrap" id="cooldown-panel">
+                <span class="live-countdown" id="live-countdown-num">执行中</span>
+                <span class="live-countdown-sub" id="cooldown-label">正在监督执行</span>
+              </div>
+              <span class="badge badge-teal" id="live-session-badge">本次 0</span>
+            </div>
+
+            <div class="shimmer-track" id="cooldown-track">
+              <div class="shimmer-fill" id="cooldown-bar"></div>
+            </div>
+
+            <div class="current-job-hint" id="current-job-hint" hidden></div>
+
+            <div class="live-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-pause-resume" disabled>暂停</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-stop-exec" disabled>停止</button>
+              <button type="button" class="btn btn-danger btn-sm" id="btn-emergency-stop">紧急停止</button>
+            </div>
+          </div>
 
           <!-- 开始执行前监督确认条（当 confirmBeforeStart 开启时弹出） -->
           <div class="start-confirm-box" id="start-confirm-box" hidden>
@@ -146,45 +200,32 @@
             </div>
           </div>
 
-          <!-- 实时冷却倒计时条 -->
-          <div class="cooldown-box" id="cooldown-panel" hidden>
-            <div class="cooldown-top">
-              <span class="cooldown-label" id="cooldown-label">下次沟通随机冷却：0.0s / 0.0s</span>
-              <span class="cooldown-tag">随机安全间隔</span>
-            </div>
-            <div class="cooldown-track">
-              <div class="cooldown-fill" id="cooldown-bar"></div>
-            </div>
-          </div>
-
-          <div class="current-job-hint" id="current-job-hint" hidden></div>
-
-          <!-- 5 格计数概览 -->
-          <div class="counter-grid">
-            <div class="counter-item">
-              <span class="counter-num" id="cnt-scanned">0</span>
-              <span class="counter-label">已扫描</span>
-            </div>
-            <div class="counter-item counter-teal">
-              <span class="counter-num" id="cnt-eligible">0</span>
-              <span class="counter-label">可发送</span>
-            </div>
-            <div class="counter-item">
-              <span class="counter-num" id="cnt-skipped">0</span>
-              <span class="counter-label">已跳过</span>
-            </div>
-            <div class="counter-item counter-green">
-              <span class="counter-num" id="cnt-sent">0</span>
-              <span class="counter-label">已发送</span>
-            </div>
-            <div class="counter-item counter-warn">
-              <span class="counter-num" id="cnt-unknown">0</span>
-              <span class="counter-label">结果未知</span>
-            </div>
+          <!-- 5 格可点击快捷筛选计数器 -->
+          <div class="filter-counters" id="filter-counters" role="group" aria-label="快捷状态筛选">
+            <button type="button" class="fc-btn is-active" data-filter="all">
+              <span class="fc-num" id="cnt-scanned">0</span>
+              <span class="fc-lbl">已扫描</span>
+            </button>
+            <button type="button" class="fc-btn fc-teal" data-filter="ready">
+              <span class="fc-num" id="cnt-eligible">0</span>
+              <span class="fc-lbl">可发送</span>
+            </button>
+            <button type="button" class="fc-btn" data-filter="skipped_all">
+              <span class="fc-num" id="cnt-skipped">0</span>
+              <span class="fc-lbl">已跳过</span>
+            </button>
+            <button type="button" class="fc-btn fc-green" data-filter="sent_all">
+              <span class="fc-num" id="cnt-sent">0</span>
+              <span class="fc-lbl">已发送</span>
+            </button>
+            <button type="button" class="fc-btn fc-amber" data-filter="unknown_result">
+              <span class="fc-num" id="cnt-unknown">0</span>
+              <span class="fc-lbl">结果未知</span>
+            </button>
           </div>
         </div>
 
-        <!-- 可解释职位结果列表 -->
+        <!-- 可折叠精简职位结果列表 -->
         <div class="card card-list">
           <div class="card-head">
             <div class="card-head-left">
@@ -196,17 +237,19 @@
               <option value="ready">可发送</option>
               <option value="candidate">候选</option>
               <option value="needs_confirm">待确认</option>
-              <option value="sent">已发送</option>
-              <option value="skipped">已跳过</option>
-              <option value="excluded">已排除</option>
-              <option value="deduplicated">已去重/已沟通</option>
+              <option value="sent_all">已发送/已沟通</option>
+              <option value="sent">仅已发送</option>
+              <option value="skipped_all">全部已跳过/排除</option>
+              <option value="skipped">仅已跳过</option>
+              <option value="excluded">仅已排除</option>
+              <option value="deduplicated">已去重</option>
               <option value="unknown_result">结果未知</option>
               <option value="failed">发送失败</option>
               <option value="parse_failed">解析失败</option>
             </select>
           </div>
           <div class="job-list" id="job-results-list">
-            <div class="empty-state">打开 BOSS 直聘职位列表页后，点击「扫描当前页」查看可解释匹配结果。</div>
+            <div class="empty-state">打开 BOSS 直聘职位列表页后，点击「扫描当前页」查看 6 维可解释匹配结果。</div>
           </div>
         </div>
       </section>
@@ -221,19 +264,21 @@
         <form class="card form-stack" id="form-profile" novalidate>
           <div class="field">
             <div class="label-with-tip">
-              <label class="field-label" for="pf-positions">目标岗位关键词 <span class="req-star">*</span></label>
-              <button type="button" class="help-tip" data-tip="必填至少 1 个岗位词，用逗号分隔，用于匹配职位标题与职责。例如：填「AI算法工程师, 大模型工程师」，会优先匹配标题含这些词的岗位。" aria-label="目标岗位关键词说明">?</button>
+              <label class="field-label" for="pf-positions" data-tag-focus="positions">目标岗位关键词 <span class="req-star">*</span></label>
+              <button type="button" class="help-tip" data-tip="必填至少 1 个岗位词，输入后按回车或逗号生成胶囊，用于匹配职位标题与职责。例如：填「AI算法工程师, 大模型工程师」，会优先匹配标题含这些词的岗位。" aria-label="目标岗位关键词说明">?</button>
             </div>
-            <input type="text" class="input" id="pf-positions" placeholder="多个用逗号分隔，例如：AI算法工程师, 大模型工程师">
-            <p class="field-hint">必填至少 1 个关键词，自动结合内置与自定义岗位别名词典匹配。</p>
+            <div id="tag-box-positions"></div>
+            <input type="hidden" id="pf-positions">
+            <p class="field-hint">输入关键词按回车或逗号添加，支持直接粘贴整段逗号分隔词。</p>
           </div>
 
           <div class="field">
             <div class="label-with-tip">
-              <label class="field-label" for="pf-cities">期望城市</label>
-              <button type="button" class="help-tip" data-tip="填写期望工作城市（逗号分隔），留空则不限制城市且该维度不拉低总分。例如：填「成都, 上海」，系统会自动把「成都·武侯区」归为成都并给满分。" aria-label="期望城市说明">?</button>
+              <label class="field-label" for="pf-cities" data-tag-focus="cities">期望城市</label>
+              <button type="button" class="help-tip" data-tip="填写期望工作城市（回车或逗号添加胶囊），留空则不限制城市且该维度不拉低总分。例如：填「成都, 上海」，系统会自动把「成都·武侯区」归为成都并给满分。" aria-label="期望城市说明">?</button>
             </div>
-            <input type="text" class="input" id="pf-cities" placeholder="例如：成都, 上海, 北京（留空表示不限）">
+            <div id="tag-box-cities"></div>
+            <input type="hidden" id="pf-cities">
           </div>
 
           <div class="check-tip-row">
@@ -263,10 +308,11 @@
 
           <div class="field">
             <div class="label-with-tip">
-              <label class="field-label" for="pf-skills">核心技能关键词</label>
+              <label class="field-label" for="pf-skills" data-tag-focus="skills">核心技能关键词</label>
               <button type="button" class="help-tip" data-tip="填写您擅长的核心技术或工具，按词边界精确匹配职位标题、标签与职责。例如：填「Python, PyTorch, RAG」，命中越多技能分越高，且填「Java」不会误中 JavaScript。" aria-label="核心技能关键词说明">?</button>
             </div>
-            <textarea class="textarea" id="pf-skills" rows="3" placeholder="例如：Python, PyTorch, LLM, RAG, Transformer, vLLM"></textarea>
+            <div id="tag-box-skills"></div>
+            <input type="hidden" id="pf-skills">
             <p class="field-hint">支持词边界精确匹配，避免 Java 误中 JavaScript、C 误中 C++。</p>
           </div>
 
@@ -276,7 +322,7 @@
                 <label class="field-label" for="pf-experience">工作年限 (年)</label>
                 <button type="button" class="help-tip" data-tip="填写您的实际工作年限，留空表示暂不限制该维度，应届生可填 0。例如：填 3，则「1-3年」「经验不限」岗位满分，「5-10年」岗位会阶梯扣分。" aria-label="工作年限说明">?</button>
               </div>
-              <input type="number" class="input" id="pf-experience" min="0" max="50" step="1" placeholder="留空表示不限，应届填 0">
+              <input type="number" class="input" id="pf-experience" min="0" max="50" step="1" placeholder="留空不限，应届填 0">
             </div>
             <div class="field">
               <div class="label-with-tip">
@@ -303,13 +349,16 @@
             <textarea class="textarea" id="pf-note" rows="2" placeholder="记录求职偏好备忘，绝不发送给平台或他人"></textarea>
           </div>
 
-          <div class="dirty-hint" id="profile-dirty-hint" hidden>
-            当前表单有未保存修改，请点击「保存并确认生效」后方可自动执行。
-          </div>
-
           <div class="inline-feedback" id="profile-feedback" hidden></div>
 
-          <button type="submit" class="btn btn-primary btn-block" id="btn-save-profile">保存并确认生效</button>
+          <!-- 毛玻璃粘性保存栏 -->
+          <div class="sticky-save-bar" id="profile-sticky-bar">
+            <div class="sticky-save-info">
+              <span class="sticky-dot" id="profile-dirty-dot" hidden></span>
+              <span class="sticky-save-text" id="profile-dirty-hint">点击保存并确认生效，使新条件立即生效</span>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm" id="btn-save-profile">保存并确认生效</button>
+          </div>
         </form>
       </section>
 
@@ -338,7 +387,7 @@
           </div>
         </div>
 
-        <!-- 近 7 天高清 Canvas 柱状趋势图 -->
+        <!-- 近 7 天高清 Canvas 柱状趋势图（带悬停明细） -->
         <div class="card">
           <div class="card-head">
             <h2 class="card-title">近 7 天沟通与回复趋势</h2>
@@ -349,6 +398,7 @@
           </div>
           <div class="chart-wrap">
             <canvas id="trend-canvas" aria-label="近7天沟通与回复趋势图"></canvas>
+            <div class="chart-tooltip" id="trend-tooltip" role="tooltip" hidden></div>
             <div class="chart-empty" id="trend-empty" hidden>暂无近 7 天沟通记录</div>
           </div>
         </div>
@@ -362,10 +412,20 @@
             </div>
             <button type="button" class="btn btn-ghost btn-xs" id="btn-refresh-records">刷新</button>
           </div>
+
+          <div class="quick-pills" id="record-quick-pills" role="group" aria-label="台账快捷筛选">
+            <button type="button" class="q-pill is-active" data-rec-filter="all">全部</button>
+            <button type="button" class="q-pill" data-rec-filter="replied_group">有回复</button>
+            <button type="button" class="q-pill" data-rec-filter="interview">约面试</button>
+            <button type="button" class="q-pill" data-rec-filter="anomaly_group">异常需核实</button>
+          </div>
+
           <div class="toolbar-row">
             <input type="search" class="input input-sm" id="search-records" placeholder="搜索公司或职位...">
             <select class="select-sm" id="filter-record-status" aria-label="按台账状态筛选">
               <option value="all">全部状态</option>
+              <option value="replied_group">有回复（含面试）</option>
+              <option value="anomaly_group">异常需核实</option>
               <option value="sent">已发送</option>
               <option value="replied">已回复</option>
               <option value="interview">约面试</option>
@@ -385,17 +445,26 @@
       <!-- Tab 4: 运行日志 -->
       <section class="tab-panel" id="tab-logs" role="tabpanel" aria-labelledby="tab-btn-logs">
         <div class="card">
+          <div class="log-filter-top">
+            <div class="quick-pills" id="log-quick-pills" role="group" aria-label="日志快捷筛选">
+              <button type="button" class="q-pill is-active" data-log-filter="all">全部</button>
+              <button type="button" class="q-pill" data-log-filter="warn_error">仅看异常</button>
+            </div>
+            <div class="toolbar-actions">
+              <button type="button" class="btn btn-soft btn-xs" id="btn-export-logs">导出 JSON</button>
+              <button type="button" class="btn btn-outline-danger btn-xs" id="btn-clear-logs">清空日志</button>
+            </div>
+          </div>
+
           <div class="toolbar-row">
+            <input type="search" class="input input-sm" id="search-logs" placeholder="搜索事件、公司、职位或原因...">
             <select class="select-sm" id="filter-log-level" aria-label="按日志级别筛选">
               <option value="all">全部级别</option>
+              <option value="warn_error">仅看异常 (WARN+ERROR)</option>
               <option value="info">INFO</option>
               <option value="warn">WARN</option>
               <option value="error">ERROR</option>
             </select>
-            <div class="toolbar-actions">
-              <button type="button" class="btn btn-secondary btn-xs" id="btn-export-logs">导出 JSON</button>
-              <button type="button" class="btn btn-outline-danger btn-xs" id="btn-clear-logs">清空运行日志</button>
-            </div>
           </div>
           <p class="log-safety-note">说明：清空运行日志仅删除此处排障记录，绝不影响已沟通去重台账与回复率数据。</p>
         </div>
@@ -420,9 +489,9 @@
       <div class="guide-modal-card">
         <div class="guide-modal-head">
           <h2 class="guide-modal-title" id="guide-modal-title">使用说明与配置指南</h2>
-          <button type="button" class="btn btn-icon" id="btn-close-guide" aria-label="关闭使用说明">×</button>
+          <button type="button" class="btn btn-icon" id="btn-close-guide" data-guide-close aria-label="关闭使用说明">×</button>
         </div>
-        <div class="guide-modal-body">
+        <div class="guide-modal-body" id="guide-modal-body">
           <section class="guide-sec">
             <h3>一、4 步快速上手</h3>
             <ol class="guide-steps">
@@ -437,7 +506,7 @@
             <h3>二、详细配置在哪里设置？</h3>
             <ul class="guide-list">
               <li><strong>日常求职条件（当前侧边栏）</strong>：在 <strong>「求职条件」</strong> Tab 修改目标岗位、城市、薪资、技能、年限与学历；未填写的维度不会参与打分。</li>
-              <li><strong>全部详细规则与限额（点右上角「规则设置」）</strong>：会打开独立的 <strong>Options 规则设置大页面</strong>，支持配置：
+              <li><strong>全部详细规则与限额（点右上角齿轮图标）</strong>：会打开独立的 <strong>Options 规则设置大页面</strong>，支持配置：
                 <br>• 6 维评分权重、候选/自动沟通最低分与详情完整度阈值；
                 <br>• 必需项开关（默认必须命中目标岗位）与硬性排除规则（默认排除兼职/实习/外包）；
                 <br>• 内置岗位同义词展开开关与自定义岗位/技能/城市别名；
@@ -452,13 +521,14 @@
           <section class="guide-sec">
             <h3>三、回复率、安全保护与排查日志</h3>
             <ul class="guide-list">
-              <li><strong>看回复率</strong>：日常访问 BOSS 聊天页自动只读识别 HR 回复，也可在 <strong>「台账与回复率」</strong> 手动标记「已回复 / 约面试 / 不合适」。</li>
+              <li><strong>看回复率</strong>：日常访问 BOSS 聊天页自动只读识别 HR 回复，也可在 <strong>「沟通统计」</strong> 手动标记「已回复 / 约面试 / 不合适」。</li>
               <li><strong>自动保护</strong>：切标签页、关侧边栏、遇验证码/沟通上限/危险投递按钮均会立即自动暂停，绝不盲发。</li>
               <li><strong>问题反馈</strong>：全程无需在 BOSS 页按 <code>F12</code>；切到 <strong>「运行日志」→ 点「导出 JSON」</strong>，文件会自动归档到 <code>下载/boss-job-assistant-logs/</code> 目录。</li>
             </ul>
           </section>
+          <div id="guide-disclaimer-slot"></div>
         </div>
-        <div class="guide-modal-foot">
+        <div class="guide-modal-foot" id="guide-modal-foot">
           <button type="button" class="btn btn-outline btn-sm" id="btn-guide-goto-options">前往详细规则设置</button>
           <button type="button" class="btn btn-primary btn-sm" id="btn-guide-ok">我知道了</button>
         </div>

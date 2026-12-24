@@ -18,11 +18,23 @@ import {
   EXEC_STATUS,
   HARD_LIMITS,
   JOB_STATUS,
-  PAGE_TYPES
+  PAGE_TYPES,
+  UI_THEMES
 } from '../src/shared/constants.js';
 import { normalizeCityName } from '../src/shared/dictionaries.js';
 import { MSG, createMessage } from '../src/shared/protocol.js';
 import { createMemoryStorageArea, createStorageAdapter } from '../src/shared/storage.js';
+import {
+  DISCLAIMER_ITEMS,
+  GUIDE_ENTRY_TIPS,
+  THEME_STORAGE_KEY,
+  applyTheme,
+  createFirstRunGate,
+  getNextTheme,
+  isFirstRunGatePassed,
+  renderEmbeddedDisclaimer,
+  resolveEffectiveTheme
+} from '../src/shared/ui-kit.js';
 import {
   downloadJsonFile,
   escapeHtml,
@@ -55,6 +67,7 @@ import {
   scanChatRepliesReadOnly,
   verifyDetailMatchesCard
 } from '../src/content/page-adapter.js';
+import { createBadgeOverlay } from '../src/content/badge-overlay.js';
 import { createAutoExecutor } from '../src/content/executor.js';
 
 // ================== 公共测试夹具 ==================
@@ -2540,4 +2553,792 @@ test('44. executor.js 4 项秒级超时/延时配置动态生效，且构造函�
   assert.equal(effOvr.modalConfirmTimeoutMs, 55);
   assert.equal(effOvr.detailSyncTimeoutMs, 8200);
   assert.equal(effOvr.scrollWaitTimeoutMs, 6400);
+});
+
+// ================== 12. UI 焕新底座专项验收测试（uiTheme / BadgeOverlay / ui-kit） ==================
+
+test('45. uiTheme 规范化、导出导入对称，以及 SW 纯主题更新绝不中断活跃会话锁且无需前置引导', async () => {
+  assert.deepEqual([...UI_THEMES], ['light', 'dark', 'system']);
+
+  const storage = createStorageAdapter(createMemoryStorageArea());
+  assert.equal((await storage.getExecConfig()).uiTheme, 'light');
+
+  // 合法值原样保留，非法值回退 'light'
+  for (const valid of ['light', 'dark', 'system']) {
+    const saved = await storage.saveExecConfig({ uiTheme: valid });
+    assert.equal(saved.uiTheme, valid);
+  }
+  for (const bad of ['neon', 'DARK', '', null, undefined, 123]) {
+    const saved = await storage.saveExecConfig({ uiTheme: bad });
+    assert.equal(saved.uiTheme, 'light', `非法 uiTheme=${String(bad)} 应回退为 light`);
+  }
+
+  // exportAll <-> importAll 对称还原 uiTheme（同时强制关闭总开关）
+  await storage.saveExecConfig({
+    riskAcknowledged: true,
+    bossGreetingConfirmed: true,
+    masterEnabled: true,
+    uiTheme: 'dark'
+  });
+  const bundle = await storage.exportAll();
+  const storage2 = createStorageAdapter(createMemoryStorageArea());
+  await storage2.importAll(bundle);
+  const restoredCfg = await storage2.getExecConfig();
+  assert.equal(restoredCfg.uiTheme, 'dark');
+  assert.equal(restoredCfg.masterEnabled, false);
+
+  // SW：未完成首次引导前即可切换纯主题，写入简明 ui_theme_changed 日志；重复切同主题 0 噪音日志
+  const swStorage = createStorageAdapter(createMemoryStorageArea());
+  const tabEvents = [];
+  const runtimeEvents = [];
+  const controller = createBackgroundController({
+    storage: swStorage,
+    broadcastToBossTabs: async (type, payload) => tabEvents.push({ type, payload }),
+    broadcastRuntimeEvent: async (type, payload) => runtimeEvents.push({ type, payload })
+  });
+
+  const preOnboardTheme = await controller.handleMessage(
+    createMessage(MSG.SAVE_EXEC_CONFIG, { uiTheme: 'dark' })
+  );
+  assert.equal(preOnboardTheme.ok, true);
+  assert.equal(preOnboardTheme.data.execConfig.uiTheme, 'dark');
+  const logsAfter1 = await swStorage.getLogs();
+  assert.equal(logsAfter1.filter((l) => l.event === 'ui_theme_changed').length, 1);
+  assert.ok(
+    runtimeEvents.some(
+      (e) =>
+        e.type === MSG.EVT_CONFIG_UPDATED &&
+        e.payload?.reason === 'ui_theme_changed' &&
+        e.payload?.invalidateSession === false
+    )
+  );
+
+  // 重复保存相同主题不刷噪音日志
+  await controller.handleMessage(createMessage(MSG.SAVE_EXEC_CONFIG, { uiTheme: 'dark' }));
+  const logsAfter2 = await swStorage.getLogs();
+  assert.equal(logsAfter2.filter((l) => l.event === 'ui_theme_changed').length, 1);
+
+  // 活跃运行会话期间切换纯主题：绝不释放会话锁，且 executor 收到 EVT_CONFIG_UPDATED 绝不中断运行
+  await controller.handleMessage(createMessage(MSG.SAVE_PROFILE, makeBaseProfile()));
+  await controller.handleMessage(
+    createMessage(MSG.UPDATE_ONBOARDING, { riskAcknowledged: true, bossGreetingConfirmed: true })
+  );
+  await controller.handleMessage(createMessage(MSG.SAVE_EXEC_CONFIG, { masterEnabled: true }));
+  controller.registerSidePanelPort({
+    onMessage: { addListener: () => {} },
+    onDisconnect: { addListener: () => {} },
+    postMessage: () => {}
+  });
+  const lockRes = await controller.handleMessage(
+    createMessage(MSG.ACQUIRE_SESSION_LOCK, { sessionId: 'sess_theme_keep', tabId: 88 })
+  );
+  assert.equal(lockRes.ok, true);
+
+  tabEvents.length = 0;
+  const switchDuringRun = await controller.handleMessage(
+    createMessage(MSG.SAVE_EXEC_CONFIG, { uiTheme: 'light' })
+  );
+  assert.equal(switchDuringRun.ok, true);
+  assert.equal(switchDuringRun.data.execConfig.uiTheme, 'light');
+  const activeSessionAfter = await swStorage.getSession();
+  assert.equal(activeSessionAfter?.sessionId, 'sess_theme_keep', '纯主题切换绝不能释放活跃会话锁');
+
+  const themeEvt = tabEvents.find(
+    (e) => e.type === MSG.EVT_CONFIG_UPDATED && e.payload?.reason === 'ui_theme_changed'
+  );
+  assert.ok(themeEvt, '应向 BOSS 标签页广播 ui_theme_changed');
+  assert.equal(themeEvt.payload.invalidateSession, false);
+
+  // 验证正在冷却/运行的 AutoExecutor 收到纯主题变更事件绝不触发熔断暂停
+  const harness = await createExecutorTestHarness({
+    batches: [[makeGoodJob({ url: 'https://www.zhipin.com/job_detail/THM_01.html', domJobId: 'THM_01' })]]
+  });
+  harness.executor.status = EXEC_STATUS.RUNNING;
+  harness.executor.execConfig = { ...harness.executor.execConfig, masterEnabled: true };
+  await harness.executor.handleConfigUpdated(themeEvt.payload);
+  assert.equal(harness.executor.status, EXEC_STATUS.RUNNING, '纯主题更新绝不中断正在执行的会话');
+});
+
+test('46. BadgeOverlay 新版毛玻璃双段角标、无分态单段渲染、重复更新零重复节点与 clearAll 完整清理', () => {
+  function makeBadgeNode(tagName) {
+    const classes = new Set();
+    const attrs = {};
+    const node = {
+      tagName: tagName.toUpperCase(),
+      children: [],
+      parentElement: null,
+      _text: '',
+      title: '',
+      classList: {
+        contains: (c) => classes.has(c),
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c))
+      },
+      get className() {
+        return Array.from(classes).join(' ');
+      },
+      set className(val) {
+        classes.clear();
+        String(val || '')
+          .split(/\s+/)
+          .filter(Boolean)
+          .forEach((c) => classes.add(c));
+      },
+      get firstChild() {
+        return this.children[0] || null;
+      },
+      get textContent() {
+        if (this.children.length === 0) return this._text;
+        return this.children.map((c) => c.textContent).join('');
+      },
+      set textContent(v) {
+        this._text = String(v ?? '');
+        this.children = [];
+      },
+      appendChild(child) {
+        child.parentElement = this;
+        this.children.push(child);
+        return child;
+      },
+      removeChild(child) {
+        const idx = this.children.indexOf(child);
+        if (idx >= 0) {
+          this.children.splice(idx, 1);
+          child.parentElement = null;
+        }
+        return child;
+      },
+      remove() {
+        if (this.parentElement) this.parentElement.removeChild(this);
+      },
+      setAttribute(k, v) {
+        attrs[k] = String(v);
+      },
+      getAttribute(k) {
+        return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+      },
+      removeAttribute(k) {
+        delete attrs[k];
+      },
+      scrollIntoView() {},
+      querySelector(sel) {
+        const wantBadge = sel.includes('.bja-badge');
+        if (wantBadge) {
+          return this.children.find((c) => c.classList.contains('bja-badge')) || null;
+        }
+        return null;
+      }
+    };
+    return node;
+  }
+
+  const rootCards = [];
+  const mockDoc = {
+    createElement: (tag) => makeBadgeNode(tag),
+    querySelectorAll: (sel) => {
+      if (!sel.includes('.bja-badge')) return [];
+      const out = [];
+      for (const card of rootCards) {
+        for (const ch of card.children) {
+          if (ch.classList.contains('bja-badge') && ch.getAttribute('data-bja-badge') === '1') {
+            out.push(ch);
+          }
+        }
+      }
+      return out;
+    }
+  };
+  const mockWin = {
+    getComputedStyle: () => ({ position: 'static' })
+  };
+
+  const card1 = makeBadgeNode('div');
+  const card2 = makeBadgeNode('div');
+  rootCards.push(card1, card2);
+
+  const overlay = createBadgeOverlay(mockDoc, mockWin);
+
+  // 未开启时不渲染
+  assert.equal(overlay.updateCardBadge(card1, 'ready', { score: 92 }), null);
+  assert.equal(card1.children.length, 0);
+
+  // 开启后渲染双段毛玻璃角标（92分 | 可发送）
+  overlay.setEnabled(true);
+  const badge1 = overlay.updateCardBadge(card1, 'ready', { score: 92.4, reason: '高匹配' });
+  assert.ok(badge1);
+  assert.equal(card1.classList.contains('bja-card-host'), true);
+  assert.equal(badge1.classList.contains('bja-badge--ready'), true);
+  assert.equal(badge1.classList.contains('bja-badge--has-score'), true);
+  assert.equal(badge1.children.length, 2);
+  assert.equal(badge1.children[0].className, 'bja-badge-score');
+  assert.equal(badge1.children[0].textContent, '92分');
+  assert.equal(badge1.children[1].className, 'bja-badge-state');
+  assert.equal(badge1.children[1].textContent, '可发送');
+  assert.equal(badge1.textContent, '92分可发送');
+  assert.equal(badge1.title, '高匹配');
+
+  // 重复刷新同一张卡片：复用原角标、清理旧子节点，绝不产生重复节点
+  const badge1Updated = overlay.updateCardBadge(card1, 'sent', { score: 90 });
+  assert.equal(badge1Updated, badge1);
+  assert.equal(card1.children.length, 1);
+  assert.equal(badge1Updated.children.length, 2);
+  assert.equal(badge1Updated.children[0].textContent, '90分');
+  assert.equal(badge1Updated.children[1].textContent, '已发送');
+  assert.equal(badge1Updated.classList.contains('bja-badge--sent'), true);
+
+  // 无分态（score=null / '' / parse_failed）仅渲染单段 .bja-badge-state，不误显示 0分
+  const badgeNoScore = overlay.updateCardBadge(card2, 'replied', { score: null });
+  assert.equal(badgeNoScore.classList.contains('bja-badge--no-score'), true);
+  assert.equal(badgeNoScore.children.length, 1);
+  assert.equal(badgeNoScore.children[0].className, 'bja-badge-state');
+  assert.equal(badgeNoScore.children[0].textContent, '已回复');
+
+  const badgeParseFailed = overlay.updateCardBadge(card2, 'parse_failed', { score: 0 });
+  assert.equal(badgeParseFailed.classList.contains('bja-badge--no-score'), true);
+  assert.equal(badgeParseFailed.children.length, 1);
+  assert.equal(badgeParseFailed.children[0].textContent, '解析失败');
+
+  // 高亮卡片 + clearAll 完整清理角标、宿主类与高亮脉冲
+  overlay.highlightCard(card1);
+  assert.equal(card1.classList.contains('bja-highlight-pulse'), true);
+  overlay.clearAll();
+  assert.equal(card1.children.length, 0);
+  assert.equal(card2.children.length, 0);
+  assert.equal(card1.classList.contains('bja-card-host'), false);
+  assert.equal(card2.classList.contains('bja-card-host'), false);
+  assert.equal(card1.classList.contains('bja-highlight-pulse'), false);
+  overlay.destroy();
+});
+
+test('47. ui-kit.js 纯逻辑函数（THEME_STORAGE_KEY / resolveEffectiveTheme / getNextTheme / applyTheme）', () => {
+  assert.equal(THEME_STORAGE_KEY, 'bja_ui_theme');
+
+  // 无浏览器 window/document/localStorage 环境下依然安全无异常
+  assert.equal(resolveEffectiveTheme('light'), 'light');
+  assert.equal(resolveEffectiveTheme('dark'), 'dark');
+  assert.equal(resolveEffectiveTheme('invalid-value'), 'light');
+  assert.equal(resolveEffectiveTheme(undefined), 'light');
+  assert.equal(getNextTheme('light'), 'dark');
+  assert.equal(getNextTheme('dark'), 'light');
+  assert.equal(applyTheme('dark'), 'dark');
+  assert.equal(applyTheme('bogus'), 'light');
+
+  // 模拟 prefers-color-scheme: dark 切换验证 'system' 解析与 getNextTheme 反向切换
+  const origWindow = globalThis.window;
+  try {
+    globalThis.window = {
+      matchMedia: (q) => ({ matches: q.includes('dark') })
+    };
+    assert.equal(resolveEffectiveTheme('system'), 'dark');
+    assert.equal(getNextTheme('system'), 'light');
+
+    globalThis.window = {
+      matchMedia: () => ({ matches: false })
+    };
+    assert.equal(resolveEffectiveTheme('system'), 'light');
+    assert.equal(getNextTheme('system'), 'dark');
+  } finally {
+    if (origWindow === undefined) {
+      delete globalThis.window;
+    } else {
+      globalThis.window = origWindow;
+    }
+  }
+});
+
+// ================== 13. 首次两步强门禁与内嵌免责声明专项验收测试 ==================
+
+test('48. storage.normalizeOnboarding 与 exportAll <-> importAll 对称还原（含强顺序约束与老字段兼容）', async () => {
+  const storage = createStorageAdapter(createMemoryStorageArea());
+
+  // 默认态 6 字段齐全
+  const initOb = await storage.getOnboarding();
+  assert.deepEqual(initOb, {
+    completed: false,
+    completedAt: null,
+    disclaimerAccepted: false,
+    disclaimerAcceptedAt: null,
+    guideViewed: false,
+    guideViewedAt: null
+  });
+
+  // 未同意免责声明时，guideViewed 强制归 false（防脏数据绕过）
+  const clamped = storage.normalizeOnboarding({
+    completed: true,
+    completedAt: 1000,
+    disclaimerAccepted: false,
+    guideViewed: true,
+    guideViewedAt: 2000
+  });
+  assert.equal(clamped.completed, true);
+  assert.equal(clamped.completedAt, 1000);
+  assert.equal(clamped.disclaimerAccepted, false);
+  assert.equal(clamped.disclaimerAcceptedAt, null);
+  assert.equal(clamped.guideViewed, false);
+  assert.equal(clamped.guideViewedAt, null);
+
+  // 正常两步完成后 exportAll <-> importAll 完整对称
+  await storage.saveOnboarding({
+    completed: true,
+    completedAt: 1700000001000,
+    disclaimerAccepted: true,
+    disclaimerAcceptedAt: 1700000002000,
+    guideViewed: true,
+    guideViewedAt: 1700000003000
+  });
+  const bundle = await storage.exportAll();
+  const storage2 = createStorageAdapter(createMemoryStorageArea());
+  await storage2.importAll(bundle);
+  assert.deepEqual(await storage2.getOnboarding(), {
+    completed: true,
+    completedAt: 1700000001000,
+    disclaimerAccepted: true,
+    disclaimerAcceptedAt: 1700000002000,
+    guideViewed: true,
+    guideViewedAt: 1700000003000
+  });
+
+  // 导入被篡改的备份（未同意免责声明却标记 guideViewed: true）仍必须强制归 false
+  const tampered = structuredClone(bundle);
+  tampered.data.onboarding = {
+    completed: false,
+    disclaimerAccepted: false,
+    guideViewed: true,
+    guideViewedAt: 1700000009000
+  };
+  await storage2.importAll(tampered);
+  const afterTamper = await storage2.getOnboarding();
+  assert.equal(afterTamper.disclaimerAccepted, false);
+  assert.equal(afterTamper.guideViewed, false);
+  assert.equal(afterTamper.guideViewedAt, null);
+});
+
+test('49. service-worker MSG.UPDATE_ONBOARDING 后端强顺序门禁、日志审计与不中断活跃会话锁', async () => {
+  const storage = createStorageAdapter(createMemoryStorageArea());
+  const broadcasts = [];
+  let now = 1700001000000;
+
+  const controller = createBackgroundController({
+    storage,
+    broadcastRuntimeEvent: async (type, payload) => broadcasts.push({ type, payload }),
+    nowFn: () => now
+  });
+
+  // 1. 绕过免责声明直接提交 guideViewed: true 必须被后端拒绝
+  const bypassRes = await controller.handleMessage(
+    createMessage(MSG.UPDATE_ONBOARDING, { guideViewed: true })
+  );
+  assert.equal(bypassRes.ok, false);
+  assert.ok(bypassRes.error.includes('免责声明'));
+  assert.equal((await storage.getOnboarding()).guideViewed, false);
+
+  // 2. 先准备一个活跃运行会话锁，验证纯免责声明/使用说明更新绝不释放锁也不破坏 execConfig
+  await controller.handleMessage(createMessage(MSG.SAVE_PROFILE, makeBaseProfile()));
+  await controller.handleMessage(
+    createMessage(MSG.UPDATE_ONBOARDING, { riskAcknowledged: true, bossGreetingConfirmed: true })
+  );
+  await controller.handleMessage(createMessage(MSG.SAVE_EXEC_CONFIG, { masterEnabled: true, dailyLimit: 120 }));
+  controller.registerSidePanelPort({
+    onMessage: { addListener: () => {} },
+    onDisconnect: { addListener: () => {} },
+    postMessage: () => {}
+  });
+  const lockRes = await controller.handleMessage(
+    createMessage(MSG.ACQUIRE_SESSION_LOCK, { sessionId: 'sess_keep_gate', tabId: 77 })
+  );
+  assert.equal(lockRes.ok, true);
+
+  // 3. Step 1: 同意免责声明 -> 落盘、写 onboarding_disclaimer_accepted、保持会话锁
+  broadcasts.length = 0;
+  now += 5000;
+  const step1 = await controller.handleMessage(
+    createMessage(MSG.UPDATE_ONBOARDING, { disclaimerAccepted: true })
+  );
+  assert.equal(step1.ok, true);
+  assert.equal(step1.data.onboarding.disclaimerAccepted, true);
+  assert.equal(step1.data.onboarding.disclaimerAcceptedAt, now);
+  assert.equal(step1.data.onboarding.guideViewed, false);
+  assert.equal(step1.data.onboarding.completed, true, '原有 completed 字段不得被覆盖破坏');
+  assert.equal((await storage.getSession())?.sessionId, 'sess_keep_gate');
+  assert.equal((await storage.getExecConfig()).dailyLimit, 120);
+  assert.ok(
+    broadcasts.some(
+      (b) =>
+        b.type === MSG.EVT_CONFIG_UPDATED &&
+        b.payload?.reason === 'onboarding_updated' &&
+        b.payload?.invalidateSession === false
+    )
+  );
+
+  // 4. Step 2: 确认看完使用说明 -> 落盘、写 onboarding_guide_completed、保留原 disclaimerAcceptedAt 与会话锁
+  const t1 = now;
+  now += 8000;
+  const step2 = await controller.handleMessage(
+    createMessage(MSG.UPDATE_ONBOARDING, { guideViewed: true })
+  );
+  assert.equal(step2.ok, true);
+  assert.equal(step2.data.onboarding.disclaimerAccepted, true);
+  assert.equal(step2.data.onboarding.disclaimerAcceptedAt, t1);
+  assert.equal(step2.data.onboarding.guideViewed, true);
+  assert.equal(step2.data.onboarding.guideViewedAt, now);
+  assert.equal((await storage.getSession())?.sessionId, 'sess_keep_gate');
+
+  const logs = await storage.getLogs();
+  assert.ok(logs.some((l) => l.event === 'onboarding_disclaimer_accepted'));
+  assert.ok(logs.some((l) => l.event === 'onboarding_guide_completed'));
+});
+
+test('50. ui-kit.js 免责声明常量、幂等内嵌渲染与 createFirstRunGate 防绕过全状态机', async () => {
+  // A. 静态文案与纯函数校验
+  assert.equal(DISCLAIMER_ITEMS.length, 4);
+  for (const item of DISCLAIMER_ITEMS) {
+    assert.ok(item.title && item.text);
+  }
+  assert.equal(GUIDE_ENTRY_TIPS.length, 3);
+  assert.deepEqual(
+    GUIDE_ENTRY_TIPS.map((t) => t.surface).sort(),
+    ['options', 'popup', 'sidepanel']
+  );
+
+  assert.equal(isFirstRunGatePassed(null), false);
+  assert.equal(isFirstRunGatePassed({ disclaimerAccepted: true, guideViewed: false }), false);
+  assert.equal(isFirstRunGatePassed({ disclaimerAccepted: false, guideViewed: true }), false);
+  assert.equal(isFirstRunGatePassed({ disclaimerAccepted: true, guideViewed: true }), true);
+
+  // B. 构造支持事件派发（含捕获阶段）与滚动属性的轻量 Mock DOM 测全状态机
+  function createGateElement(tagName, { id = '', className = '' } = {}) {
+    const classes = new Set(className.split(/\s+/).filter(Boolean));
+    const attrs = {};
+    const listeners = new Map(); // key: `${type}:${capture}` -> fn[]
+    const el = {
+      tagName: tagName.toUpperCase(),
+      id,
+      type: '',
+      hidden: false,
+      disabled: false,
+      checked: false,
+      scrollTop: 0,
+      clientHeight: 200,
+      scrollHeight: 200,
+      children: [],
+      parentNode: null,
+      parentElement: null,
+      _text: '',
+      classList: {
+        contains: (c) => classes.has(c),
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, force) => {
+          const next = force === undefined ? !classes.has(c) : Boolean(force);
+          if (next) classes.add(c);
+          else classes.delete(c);
+          return next;
+        }
+      },
+      get className() {
+        return Array.from(classes).join(' ');
+      },
+      set className(v) {
+        classes.clear();
+        String(v || '')
+          .split(/\s+/)
+          .filter(Boolean)
+          .forEach((c) => classes.add(c));
+      },
+      get textContent() {
+        if (this.children.length === 0) return this._text;
+        return [this._text, ...this.children.map((c) => c.textContent)].filter(Boolean).join('');
+      },
+      set textContent(v) {
+        this._text = String(v ?? '');
+        this.children = [];
+      },
+      setAttribute(k, v) {
+        attrs[k] = String(v);
+        if (k === 'id') this.id = String(v);
+      },
+      getAttribute(k) {
+        return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+      },
+      appendChild(child) {
+        child.parentNode = this;
+        child.parentElement = this;
+        this.children.push(child);
+        return child;
+      },
+      insertBefore(newNode, refNode) {
+        newNode.parentNode = this;
+        newNode.parentElement = this;
+        const idx = this.children.indexOf(refNode);
+        if (idx >= 0) this.children.splice(idx, 0, newNode);
+        else this.children.push(newNode);
+        return newNode;
+      },
+      replaceChild(newNode, oldNode) {
+        const idx = this.children.indexOf(oldNode);
+        if (idx >= 0) {
+          oldNode.parentNode = null;
+          oldNode.parentElement = null;
+          newNode.parentNode = this;
+          newNode.parentElement = this;
+          this.children[idx] = newNode;
+        }
+        return oldNode;
+      },
+      remove() {
+        if (this.parentNode) {
+          const idx = this.parentNode.children.indexOf(this);
+          if (idx >= 0) this.parentNode.children.splice(idx, 1);
+          this.parentNode = null;
+          this.parentElement = null;
+        }
+      },
+      scrollTo(opts) {
+        if (opts && typeof opts.top === 'number') this.scrollTop = opts.top;
+      },
+      addEventListener(type, fn, opts) {
+        const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+        const key = `${type}:${capture}`;
+        if (!listeners.has(key)) listeners.set(key, []);
+        listeners.get(key).push(fn);
+      },
+      removeEventListener(type, fn, opts) {
+        const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+        const key = `${type}:${capture}`;
+        const list = listeners.get(key);
+        if (!list) return;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+      dispatch(type, extra = {}, capture = false) {
+        const event = {
+          type,
+          target: this,
+          defaultPrevented: false,
+          propagationStopped: false,
+          immediateStopped: false,
+          preventDefault() {
+            this.defaultPrevented = true;
+          },
+          stopPropagation() {
+            this.propagationStopped = true;
+          },
+          stopImmediatePropagation() {
+            this.propagationStopped = true;
+            this.immediateStopped = true;
+          },
+          ...extra
+        };
+        const list = [...(listeners.get(`${type}:${capture}`) || [])];
+        for (const fn of list) {
+          fn(event);
+          if (event.immediateStopped) break;
+        }
+        return event;
+      },
+      matchesToken(sel) {
+        return sel.split(',').some((raw) => {
+          const s = raw.trim();
+          if (s.startsWith('#')) return this.id === s.slice(1);
+          if (s.startsWith('.')) return this.classList.contains(s.slice(1));
+          if (s.startsWith('[') && s.endsWith(']')) return this.getAttribute(s.slice(1, -1)) !== null;
+          return this.tagName === s.toUpperCase();
+        });
+      },
+      closest(sel) {
+        let cur = this;
+        while (cur) {
+          if (cur.matchesToken(sel)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const visit = (node) => {
+          for (const ch of node.children) {
+            if (ch.matchesToken(sel)) out.push(ch);
+            visit(ch);
+          }
+        };
+        visit(this);
+        return out;
+      },
+      querySelector(sel) {
+        return this.querySelectorAll(sel)[0] || null;
+      }
+    };
+    return el;
+  }
+
+  const origDoc = globalThis.document;
+  const origWin = globalThis.window;
+  const winListeners = new Map();
+  const mockBody = createGateElement('body');
+  const mockDoc = {
+    body: mockBody,
+    createElement: (tag) => createGateElement(tag)
+  };
+  const mockWin = {
+    addEventListener(type, fn, opts) {
+      const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+      const key = `${type}:${capture}`;
+      if (!winListeners.has(key)) winListeners.set(key, []);
+      winListeners.get(key).push(fn);
+    },
+    removeEventListener(type, fn, opts) {
+      const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+      const key = `${type}:${capture}`;
+      const list = winListeners.get(key);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    dispatch(type, extra = {}, capture = true) {
+      const event = {
+        type,
+        defaultPrevented: false,
+        propagationStopped: false,
+        immediateStopped: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+        stopPropagation() {
+          this.propagationStopped = true;
+        },
+        stopImmediatePropagation() {
+          this.propagationStopped = true;
+          this.immediateStopped = true;
+        },
+        ...extra
+      };
+      const list = [...(winListeners.get(`${type}:${capture}`) || [])];
+      for (const fn of list) {
+        fn(event);
+        if (event.immediateStopped) break;
+      }
+      return event;
+    }
+  };
+
+  try {
+    globalThis.document = mockDoc;
+    globalThis.window = mockWin;
+
+    // 1. 幂等内嵌免责声明测试
+    const slot = createGateElement('div', { id: 'slot' });
+    const guideModal = createGateElement('div', { id: 'guide-modal' });
+    guideModal.hidden = true;
+    const guideCard = createGateElement('div', { className: 'guide-card' });
+    const closeBtn = createGateElement('button', { id: 'btn-close-guide' });
+    const guideBody = createGateElement('div', { id: 'guide-body' });
+    guideBody.clientHeight = 200;
+    guideBody.scrollHeight = 800; // 模拟需要下滑的长内容
+    guideBody.appendChild(slot);
+    const guideFoot = createGateElement('div', { id: 'guide-foot' });
+    guideCard.appendChild(closeBtn);
+    guideCard.appendChild(guideBody);
+    guideCard.appendChild(guideFoot);
+    guideModal.appendChild(guideCard);
+    const triggerBtn = createGateElement('button', { id: 'btn-open-guide' });
+    mockBody.appendChild(triggerBtn);
+    mockBody.appendChild(guideModal);
+
+    renderEmbeddedDisclaimer(slot);
+    renderEmbeddedDisclaimer(slot); // 二次调用必须幂等替换而非重复叠加
+    assert.equal(guideBody.querySelectorAll('.guide-disclaimer-box').length, 1);
+    assert.equal(guideBody.querySelectorAll('.disclaimer-item').length, 4);
+
+    let acceptCalls = 0;
+    let completeCalls = 0;
+    const gate = createFirstRunGate({
+      container: mockBody,
+      guideModal,
+      guideBody,
+      guideModalFoot: guideFoot,
+      guideTriggerBtn: triggerBtn,
+      currentSurface: 'sidepanel',
+      onAcceptDisclaimer: async () => {
+        acceptCalls += 1;
+        return { ok: true };
+      },
+      onCompleteGuide: async () => {
+        completeCalls += 1;
+        return { ok: true };
+      }
+    });
+
+    // 仍保持仅 1 份内嵌免责声明（绝不重复挂载）
+    assert.equal(guideBody.querySelectorAll('.guide-disclaimer-box').length, 1);
+
+    // 2. Step 1：未同意免责声明 -> 展示锁屏门禁、未勾选按钮禁用、Esc 拦截
+    gate.sync({ disclaimerAccepted: false, guideViewed: false });
+    const backdrop = mockBody.querySelector('.first-run-backdrop');
+    assert.equal(backdrop.hidden, false);
+    assert.equal(gate.isPassed(), false);
+
+    const agreeCheckbox = backdrop.querySelector('input');
+    const acceptBtn = backdrop.querySelectorAll('button')[0];
+    assert.equal(acceptBtn.disabled, true);
+
+    const escStep1 = mockWin.dispatch('keydown', { key: 'Escape' }, true);
+    assert.equal(escStep1.defaultPrevented, true, 'Step 1 必须拦截 Escape 绕过');
+
+    // 3. 勾选同意并点击 -> 自动进入 Step 2 强制必读使用说明模式
+    agreeCheckbox.checked = true;
+    agreeCheckbox.dispatch('change');
+    assert.equal(acceptBtn.disabled, false);
+
+    acceptBtn.dispatch('click');
+    await new Promise((r) => setTimeout(r, 10));
+
+    assert.equal(acceptCalls, 1);
+    assert.equal(backdrop.hidden, true);
+    assert.equal(guideModal.hidden, false);
+    assert.equal(gate.isMandatoryGuideOpen(), true);
+    assert.equal(guideModal.classList.contains('is-mandatory-guide'), true);
+    assert.equal(triggerBtn.classList.contains('is-guide-spotlight'), true);
+
+    // 4. 强制必读模式下：closeGuide / Esc / 遮罩点击 / × 关闭按钮全部被拦截
+    assert.equal(gate.closeGuide(), false);
+    assert.equal(guideModal.hidden, false);
+    assert.equal(mockWin.dispatch('keydown', { key: 'Escape' }, true).defaultPrevented, true);
+    assert.equal(guideModal.dispatch('click', { target: guideModal }, true).defaultPrevented, true);
+    assert.equal(guideModal.dispatch('click', { target: closeBtn }, true).defaultPrevented, true);
+
+    // 5. 未滑到底部时：确认按钮提示先下滑，绝不提前调用 onCompleteGuide
+    const confirmBar = guideFoot.querySelector('.first-run-guide-confirm-bar');
+    const confirmBtn = confirmBar.querySelector('button');
+    assert.ok(confirmBtn.textContent.includes('请先下滑'));
+
+    // 滑到底部 -> 按钮切为「我已看完使用说明，开始正式使用」
+    guideBody.scrollTop = 600;
+    guideBody.dispatch('scroll');
+    assert.equal(confirmBtn.textContent, '我已看完使用说明，开始正式使用');
+
+    // 点击确认 -> 调 onCompleteGuide、解锁门禁、关闭弹窗并移除聚光高亮
+    confirmBtn.dispatch('click');
+    await new Promise((r) => setTimeout(r, 10));
+
+    assert.equal(completeCalls, 1);
+    assert.equal(gate.isPassed(), true);
+    assert.equal(gate.isMandatoryGuideOpen(), false);
+    assert.equal(guideModal.hidden, true);
+    assert.equal(backdrop.hidden, true);
+    assert.equal(triggerBtn.classList.contains('is-guide-spotlight'), false);
+
+    // 6. 解锁后再次打开使用说明：自由模式可随时关闭
+    gate.openGuide();
+    assert.equal(guideModal.hidden, false);
+    assert.equal(gate.isMandatoryGuideOpen(), false);
+    assert.equal(gate.closeGuide(), true);
+    assert.equal(guideModal.hidden, true);
+
+    gate.destroy();
+  } finally {
+    if (origDoc === undefined) delete globalThis.document;
+    else globalThis.document = origDoc;
+    if (origWin === undefined) delete globalThis.window;
+    else globalThis.window = origWin;
+  }
 });

@@ -271,6 +271,9 @@ export const DEFAULT_RULES = Object.freeze({
   })
 });
 
+/** 允许的界面主题偏好 */
+export const UI_THEMES = Object.freeze(['light', 'dark', 'system']);
+
 /** 默认执行配置（保守默认关闭总开关） */
 export const DEFAULT_EXEC_CONFIG = Object.freeze({
   masterEnabled: false,
@@ -292,5 +295,6 @@ export const DEFAULT_EXEC_CONFIG = Object.freeze({
   confirmBeforeStart: true,
   autoDetectRepliesOnChat: true,
   logRetentionDays: 14,
-  accountNote: ''
+  accountNote: '',
+  uiTheme: 'light'
 });

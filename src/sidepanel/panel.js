@@ -1,8 +1,9 @@
 /**
- * Side Panel 主交互界面逻辑
+ * Side Panel 主交互界面逻辑（「清新效率风」全量升级）
+ * - 统一接入 src/shared/ui-kit.js（浅色/深色主题无缝同步、防溢出 ? 提示、Tag 胶囊输入、Toast）
  * - 启动建立 PORT_NAMES.SIDEPANEL_LIFECYCLE 生命周期长连接并持续上报激活 Tab ID（侧边栏关闭 SW 秒停）
- * - 顶部固定状态条 + 持续展示阻断告警横幅（不自动消失）+ 首次风险与默认招呼语确认卡片
- * - 4 个主 Tab：执行与筛选 / 求职条件 / 台账与回复率（含 DPR 高清近 7 天 Canvas 柱图）/ 运行日志
+ * - 紧凑 2 层状态条 + 胶囊 4-Tab + 状态驱动双态控制区 + 5 格可点击快捷筛选 + 精简折叠式 6 维进度条职位卡
+ * - Tag 胶囊求职条件 + 粘性毛玻璃保存条 + 近 7 天 DPR 高清悬停明细柱图 + 台账快捷筛选/语义胶囊 + 日志搜索与一键复制诊断
  * - 严格安全纪律：所有动态文本与 HTML 属性插值 100% 经由 escapeHtml，零内联事件（符合 MV3 CSP）
  */
 
@@ -34,6 +35,16 @@ import {
   formatRelativeTime,
   parseKeywordList
 } from '../shared/utils.js';
+import {
+  applyTheme,
+  createFirstRunGate,
+  createTagInput,
+  createToastController,
+  getNextTheme,
+  initHelpTooltips,
+  initTheme,
+  renderEmbeddedDisclaimer
+} from '../shared/ui-kit.js';
 import { validateRulesConflict } from '../engine/matcher.js';
 
 const DIMENSION_LABELS = Object.freeze({
@@ -61,6 +72,14 @@ const ACTIVE_STATUSES = new Set([
   EXEC_STATUS.SCROLLING
 ]);
 
+const LIVE_ZONE_STATUSES = new Set([
+  EXEC_STATUS.RUNNING,
+  EXEC_STATUS.COOLDOWN,
+  EXEC_STATUS.SCROLLING,
+  EXEC_STATUS.PAUSED,
+  EXEC_STATUS.BLOCKED
+]);
+
 const DEDUP_JOB_STATUSES = new Set([
   JOB_STATUS.SENDING,
   JOB_STATUS.SENT,
@@ -70,11 +89,36 @@ const DEDUP_JOB_STATUSES = new Set([
   JOB_STATUS.EXTERNAL_PROCESSED
 ]);
 
+const SKIPPED_ALL_STATUSES = new Set([
+  JOB_STATUS.SKIPPED,
+  JOB_STATUS.EXCLUDED,
+  JOB_STATUS.EXTERNAL_PROCESSED
+]);
+
+const SENT_ALL_STATUSES = new Set([
+  JOB_STATUS.SENT,
+  JOB_STATUS.REPLIED,
+  JOB_STATUS.INTERVIEW
+]);
+
+const REPLIED_GROUP_STATUSES = new Set([
+  JOB_STATUS.REPLIED,
+  JOB_STATUS.INTERVIEW
+]);
+
+const ANOMALY_GROUP_STATUSES = new Set([
+  JOB_STATUS.UNKNOWN_RESULT,
+  JOB_STATUS.FAILED,
+  JOB_STATUS.SENDING
+]);
+
 const els = {
   // 顶部状态条
   brandDot: document.getElementById('brand-status-dot'),
   version: document.getElementById('sp-version'),
   btnRefreshAll: document.getElementById('btn-refresh-all'),
+  btnToggleTheme: document.getElementById('btn-toggle-theme'),
+  btnOpenGuide: document.getElementById('btn-open-guide'),
   btnOpenOptions: document.getElementById('btn-open-options'),
   badgePageStatus: document.getElementById('badge-page-status'),
   badgeMasterStatus: document.getElementById('badge-master-status'),
@@ -82,6 +126,15 @@ const els = {
   topTodayProgress: document.getElementById('top-today-progress'),
   topTodayBar: document.getElementById('top-today-bar'),
   topResponseRate: document.getElementById('top-response-rate'),
+
+  // 使用说明弹窗
+  guideModal: document.getElementById('guide-modal'),
+  guideModalBody: document.getElementById('guide-modal-body'),
+  guideDisclaimerSlot: document.getElementById('guide-disclaimer-slot'),
+  guideModalFoot: document.getElementById('guide-modal-foot'),
+  btnCloseGuide: document.getElementById('btn-close-guide'),
+  btnGuideOk: document.getElementById('btn-guide-ok'),
+  btnGuideGotoOptions: document.getElementById('btn-guide-goto-options'),
 
   // 阻断告警横幅
   blockerBanner: document.getElementById('blocker-banner'),
@@ -109,6 +162,12 @@ const els = {
   // Tab 1: 执行与筛选
   toggleMasterSwitch: document.getElementById('toggle-master-switch'),
   masterSwitchHint: document.getElementById('master-switch-hint'),
+  execIdleZone: document.getElementById('exec-idle-zone'),
+  idleEmergencyRow: document.getElementById('idle-emergency-row'),
+  btnEmergencyStopIdle: document.getElementById('btn-emergency-stop-idle'),
+  execLiveZone: document.getElementById('exec-live-zone'),
+  liveCountdownNum: document.getElementById('live-countdown-num'),
+  liveSessionBadge: document.getElementById('live-session-badge'),
   btnScanPage: document.getElementById('btn-scan-page'),
   btnStartExec: document.getElementById('btn-start-exec'),
   btnPauseResume: document.getElementById('btn-pause-resume'),
@@ -120,8 +179,11 @@ const els = {
   btnConfirmStart: document.getElementById('btn-confirm-start'),
   cooldownPanel: document.getElementById('cooldown-panel'),
   cooldownLabel: document.getElementById('cooldown-label'),
+  cooldownTrack: document.getElementById('cooldown-track'),
   cooldownBar: document.getElementById('cooldown-bar'),
   currentJobHint: document.getElementById('current-job-hint'),
+  filterCounters: document.getElementById('filter-counters'),
+  filterCounterBtns: Array.from(document.querySelectorAll('#filter-counters .fc-btn')),
   cntScanned: document.getElementById('cnt-scanned'),
   cntEligible: document.getElementById('cnt-eligible'),
   cntSkipped: document.getElementById('cnt-skipped'),
@@ -135,6 +197,9 @@ const els = {
   profileConfirmBadge: document.getElementById('profile-confirm-badge'),
   profileVersionText: document.getElementById('profile-version-text'),
   formProfile: document.getElementById('form-profile'),
+  tagBoxPositions: document.getElementById('tag-box-positions'),
+  tagBoxCities: document.getElementById('tag-box-cities'),
+  tagBoxSkills: document.getElementById('tag-box-skills'),
   pfPositions: document.getElementById('pf-positions'),
   pfCities: document.getElementById('pf-cities'),
   pfAllowRemote: document.getElementById('pf-allow-remote'),
@@ -144,6 +209,8 @@ const els = {
   pfExperience: document.getElementById('pf-experience'),
   pfEducation: document.getElementById('pf-education'),
   pfNote: document.getElementById('pf-note'),
+  profileStickyBar: document.getElementById('profile-sticky-bar'),
+  profileDirtyDot: document.getElementById('profile-dirty-dot'),
   profileDirtyHint: document.getElementById('profile-dirty-hint'),
   profileFeedback: document.getElementById('profile-feedback'),
   btnSaveProfile: document.getElementById('btn-save-profile'),
@@ -158,14 +225,18 @@ const els = {
   statInterviewRate: document.getElementById('stat-interview-rate'),
   statInterviewSub: document.getElementById('stat-interview-sub'),
   trendCanvas: document.getElementById('trend-canvas'),
+  trendTooltip: document.getElementById('trend-tooltip'),
   trendEmpty: document.getElementById('trend-empty'),
   recordsCount: document.getElementById('records-count'),
   btnRefreshRecords: document.getElementById('btn-refresh-records'),
+  recordQuickPills: Array.from(document.querySelectorAll('#record-quick-pills .q-pill')),
   searchRecords: document.getElementById('search-records'),
   filterRecordStatus: document.getElementById('filter-record-status'),
   recordsList: document.getElementById('records-list'),
 
   // Tab 4: 运行日志
+  logQuickPills: Array.from(document.querySelectorAll('#log-quick-pills .q-pill')),
+  searchLogs: document.getElementById('search-logs'),
   filterLogLevel: document.getElementById('filter-log-level'),
   btnExportLogs: document.getElementById('btn-export-logs'),
   btnClearLogs: document.getElementById('btn-clear-logs'),
@@ -173,20 +244,16 @@ const els = {
   logsCount: document.getElementById('logs-count'),
   logsList: document.getElementById('logs-list'),
 
-  // 使用说明弹窗
-  btnOpenGuide: document.getElementById('btn-open-guide'),
-  guideModal: document.getElementById('guide-modal'),
-  btnCloseGuide: document.getElementById('btn-close-guide'),
-  btnGuideOk: document.getElementById('btn-guide-ok'),
-  btnGuideGotoOptions: document.getElementById('btn-guide-goto-options'),
-
   toastContainer: document.getElementById('toast-container')
 };
+
+const showToast = createToastController(els.toastContainer, { durationMs: 3000 });
 
 const state = {
   activeTab: 'exec',
   activeTabId: null,
   lifecyclePort: null,
+  themePref: 'light',
   profile: { ...DEFAULT_PROFILE },
   rules: {
     weights: { ...DEFAULT_RULES.weights },
@@ -196,7 +263,14 @@ const state = {
     customAliases: { positions: {}, skills: {}, cities: {} }
   },
   execConfig: { ...DEFAULT_EXEC_CONFIG },
-  onboarding: { completed: false, completedAt: null },
+  onboarding: {
+    completed: false,
+    completedAt: null,
+    disclaimerAccepted: false,
+    disclaimerAcceptedAt: null,
+    guideViewed: false,
+    guideViewedAt: null
+  },
   stats: null,
   profileDirty: false,
   savingMaster: false,
@@ -215,26 +289,59 @@ const state = {
     currentJob: null,
     cooldown: { active: false, totalSec: 0, totalMs: 0, remainingMs: 0, remainingText: '0.0s', progress: 0 },
     blocker: null,
-    counts: { scanned: 0, eligible: 0, skipped: 0, sent: 0, unknown: 0 },
+    counts: { scanned: 0, eligible: 0, skipped: 0, sent: 0, unknown: 0, sessionSent: 0, sessionLimit: null },
     jobs: []
   },
   dismissedBlockerTs: null,
   manualBlocker: null,
   lastSnapshotSignature: '',
+  lastJobsRenderSig: '',
+  expandedJobKeys: new Set(),
+
+  // 图表交互状态
+  chartLayout: null,
+  chartHoverIndex: -1,
+
+  // 台账与日志缓存
   records: [],
-  logs: []
+  logs: [],
+  renderedLogs: []
 };
 
-// ================== 通用提示与版本 ==================
+const tagInputs = {
+  positions: null,
+  cities: null,
+  skills: null
+};
 
-function showToast(text, kind = 'info') {
-  const el = document.createElement('div');
-  el.className = `toast ${kind === 'ok' ? 'is-ok' : kind === 'error' ? 'is-error' : kind === 'warn' ? 'is-warn' : ''}`;
-  el.textContent = text;
-  els.toastContainer.appendChild(el);
-  setTimeout(() => {
-    el.remove();
-  }, 3000);
+let firstRunGate = null;
+
+// ================== 主题同步与版本 ==================
+
+function updateThemeButtonTooltip(resolved) {
+  if (!els.btnToggleTheme) return;
+  const label = resolved === 'dark' ? '切换浅色模式' : '切换深色模式';
+  els.btnToggleTheme.title = label;
+  els.btnToggleTheme.setAttribute('aria-label', label);
+}
+
+function syncTheme(pref, { redrawChart = true } = {}) {
+  state.themePref = pref || 'light';
+  const resolved = applyTheme(state.themePref);
+  updateThemeButtonTooltip(resolved);
+  if (redrawChart && state.activeTab === 'records') {
+    drawTrendChart(state.stats?.trend7Days || []);
+  }
+}
+
+async function handleToggleTheme() {
+  const next = getNextTheme(state.themePref);
+  syncTheme(next, { redrawChart: true });
+  state.execConfig = { ...state.execConfig, uiTheme: next };
+  const res = await sendToBackground(MSG.SAVE_EXEC_CONFIG, { uiTheme: next });
+  if (!res.ok) {
+    showToast(res.error || '保存主题偏好失败', 'error');
+  }
 }
 
 function renderVersion() {
@@ -276,13 +383,19 @@ function connectLifecyclePort() {
       if (message?.type === MSG.EVT_EXEC_UPDATE && message.payload) {
         applyExecSnapshot(message.payload);
       } else if (message?.type === MSG.EVT_CONFIG_UPDATED) {
+        if (message.payload?.execConfig?.uiTheme) {
+          syncTheme(message.payload.execConfig.uiTheme);
+        }
+        if (message.payload?.onboarding) {
+          state.onboarding = { ...state.onboarding, ...message.payload.onboarding };
+          firstRunGate?.sync(state.onboarding);
+        }
         refreshBackgroundState();
       }
     });
 
     port.onDisconnect.addListener(() => {
       state.lifecyclePort = null;
-      // 仅在窗口仍未卸载时尝试重连（如 SW 空闲重启）
       if (document.visibilityState !== 'hidden') {
         setTimeout(() => {
           if (!state.lifecyclePort) {
@@ -325,26 +438,26 @@ function getExecBadgeClass(status) {
 
 function getPageBadgeInfo(page) {
   if (!page) {
-    return { text: '未连接到 BOSS 页面', cls: 'badge-muted' };
+    return { text: '未连接', cls: 'badge-muted' };
   }
   switch (page.pageType) {
     case PAGE_TYPES.JOB_SEARCH:
       return page.loggedIn
-        ? { text: '职位列表页 · 已登录', cls: 'badge-teal' }
-        : { text: '职位列表页 · 未登录', cls: 'badge-warn' };
+        ? { text: '列表页', cls: 'badge-teal' }
+        : { text: '列表·未登录', cls: 'badge-warn' };
     case PAGE_TYPES.JOB_DETAIL:
       return page.loggedIn
-        ? { text: '职位详情页 · 已登录', cls: 'badge-teal' }
-        : { text: '职位详情页 · 未登录', cls: 'badge-warn' };
+        ? { text: '详情页', cls: 'badge-teal' }
+        : { text: '详情·未登录', cls: 'badge-warn' };
     case PAGE_TYPES.CHAT:
       return page.loggedIn
-        ? { text: '聊天页 · 只读同步回复', cls: 'badge-blue' }
-        : { text: '聊天页 · 未登录', cls: 'badge-warn' };
+        ? { text: '聊天·只读', cls: 'badge-blue' }
+        : { text: '聊天·未登录', cls: 'badge-warn' };
     case PAGE_TYPES.LOGIN:
-      return { text: '登录页 · 请先登录', cls: 'badge-warn' };
+      return { text: '请先登录', cls: 'badge-warn' };
     case PAGE_TYPES.UNSUPPORTED:
     default:
-      return { text: '非支持页面', cls: 'badge-muted' };
+      return { text: '非支持页', cls: 'badge-muted' };
   }
 }
 
@@ -357,8 +470,9 @@ function renderTopHeader() {
 
   const onboardingReady = isOnboardingConfirmed();
   const masterOn = Boolean(state.execConfig.masterEnabled) && onboardingReady;
-  els.badgeMasterStatus.textContent = masterOn ? '总开关：已开启' : '总开关：关闭';
+  els.badgeMasterStatus.textContent = masterOn ? '开关:开' : '开关:关';
   els.badgeMasterStatus.className = `badge ${masterOn ? 'badge-teal' : 'badge-muted'}`;
+  els.badgeMasterStatus.title = masterOn ? '自动打招呼总开关已开启' : '自动打招呼总开关已关闭';
 
   const execStatus = snap.status || EXEC_STATUS.IDLE;
   const execLabel = snap.statusLabel || EXEC_STATUS_LABELS[execStatus] || execStatus;
@@ -374,7 +488,7 @@ function renderTopHeader() {
   const limit = Number(today.dailyLimit || state.execConfig.dailyLimit || HARD_LIMITS.MAX_DAILY_LIMIT);
   const pct = limit > 0 ? clamp((greeted / limit) * 100, 0, 100, 0) : 0;
 
-  els.topTodayProgress.textContent = `${greeted} / ${limit}`;
+  els.topTodayProgress.textContent = `${greeted}/${limit}`;
   els.topTodayBar.style.width = `${pct.toFixed(1)}%`;
   els.topResponseRate.textContent = `${Number(allTime.responseRate || 0).toFixed(1)}%`;
 }
@@ -386,7 +500,6 @@ function renderBlockerBanner() {
     return;
   }
 
-  // 若用户手动收起了同一条时间戳的旧阻断，则不再重复弹出；新阻断会带新 timestamp 立即恢复展示
   if (
     !state.manualBlocker &&
     activeBlocker.timestamp &&
@@ -436,12 +549,19 @@ function renderOnboardingCard() {
   }
 }
 
-// ================== Tab 1: 执行与筛选 ==================
+// ================== Tab 1: 状态驱动控制区与 5 格筛选 ==================
+
+function syncFilterCounterHighlight(filterVal) {
+  for (const btn of els.filterCounterBtns) {
+    btn.classList.toggle('is-active', btn.dataset.filter === filterVal);
+  }
+}
 
 function renderExecControls() {
   const snap = state.pageSnapshot;
   const status = snap.status || EXEC_STATUS.IDLE;
   const isActive = ACTIVE_STATUSES.has(status);
+  const isLiveZone = LIVE_ZONE_STATUSES.has(status);
   const isPaused = status === EXEC_STATUS.PAUSED || status === EXEC_STATUS.BLOCKED;
   const onboardingReady = isOnboardingConfirmed();
   const masterOn = Boolean(state.execConfig.masterEnabled) && onboardingReady;
@@ -452,12 +572,19 @@ function renderExecControls() {
   } else if (!state.profile.confirmed) {
     els.masterSwitchHint.textContent = '请前往「求职条件」填写并确认生效后再开始执行';
   } else if (masterOn) {
-    els.masterSwitchHint.textContent = `已开启 · 随机间隔 ${Number(state.execConfig.minIntervalSec).toFixed(1)}~${Number(state.execConfig.maxIntervalSec).toFixed(1)}s`;
+    const sessLim = state.execConfig.sessionLimit;
+    const sessHint = Number.isInteger(sessLim) && sessLim > 0 ? ` · 本次上限 ${sessLim}` : '';
+    els.masterSwitchHint.textContent = `已开启 · 随机间隔 ${Number(state.execConfig.minIntervalSec).toFixed(1)}~${Number(state.execConfig.maxIntervalSec).toFixed(1)}s${sessHint}`;
   } else {
     els.masterSwitchHint.textContent = '总开关已关闭（仅支持只读扫描，不会点击立即沟通）';
   }
 
-  els.btnScanPage.disabled = isActive;
+  // 双态切换：空闲/完成/停止 vs 运行/冷却/滚动/暂停/阻断
+  els.execIdleZone.hidden = isLiveZone;
+  els.execLiveZone.hidden = !isLiveZone;
+  els.idleEmergencyRow.hidden = isLiveZone || !masterOn;
+
+  els.btnScanPage.disabled = isActive || status === EXEC_STATUS.SCANNING;
   els.btnStartExec.disabled = isActive || !masterOn;
 
   if (isPaused) {
@@ -467,10 +594,20 @@ function renderExecControls() {
     els.btnPauseResume.textContent = '暂停';
     els.btnPauseResume.disabled = !isActive;
   }
-
   els.btnStopExec.disabled = !(isActive || isPaused);
 
-  // 实时冷却倒计时进度条（严格保留 1 位小数）
+  // 实时监控卡片状态与冷却倒计时（1 位小数）
+  els.execLiveZone.classList.toggle('is-paused', status === EXEC_STATUS.PAUSED);
+  els.execLiveZone.classList.toggle('is-blocked', status === EXEC_STATUS.BLOCKED);
+
+  const counts = snap.counts || {};
+  const sessSent = Number(counts.sessionSent ?? counts.sent ?? 0);
+  const sessLimit = counts.sessionLimit ?? state.execConfig.sessionLimit ?? null;
+  els.liveSessionBadge.textContent =
+    Number.isInteger(sessLimit) && sessLimit > 0
+      ? `本次 ${sessSent}/${sessLimit}`
+      : `本次已发 ${sessSent}`;
+
   const cd = snap.cooldown || {};
   if (cd.active || status === EXEC_STATUS.COOLDOWN) {
     const totalSec =
@@ -486,11 +623,30 @@ function renderExecControls() {
           ? clamp((1 - cd.remainingMs / cd.totalMs) * 100, 0, 100, 0)
           : 0;
 
-    els.cooldownPanel.hidden = false;
-    els.cooldownLabel.textContent = `下次沟通随机冷却：${remText} / ${totalText}`;
+    els.liveCountdownNum.textContent = remText;
+    els.cooldownLabel.textContent = `/ ${totalText} 随机冷却`;
+    els.cooldownBar.classList.remove('is-indeterminate');
     els.cooldownBar.style.width = `${pct.toFixed(1)}%`;
+  } else if (status === EXEC_STATUS.SCROLLING) {
+    els.liveCountdownNum.textContent = '加载中';
+    els.cooldownLabel.textContent = '自动向下滚动获取更多职位';
+    els.cooldownBar.classList.add('is-indeterminate');
+    els.cooldownBar.style.width = '50%';
+  } else if (status === EXEC_STATUS.PAUSED) {
+    els.liveCountdownNum.textContent = '已暂停';
+    els.cooldownLabel.textContent = '可点击「恢复」重验并继续';
+    els.cooldownBar.classList.remove('is-indeterminate');
+    els.cooldownBar.style.width = '0%';
+  } else if (status === EXEC_STATUS.BLOCKED) {
+    els.liveCountdownNum.textContent = '已熔断';
+    els.cooldownLabel.textContent = '请查看顶部阻断告警指引';
+    els.cooldownBar.classList.remove('is-indeterminate');
+    els.cooldownBar.style.width = '100%';
   } else {
-    els.cooldownPanel.hidden = true;
+    els.liveCountdownNum.textContent = EXEC_STATUS_LABELS[status] || '运行中';
+    els.cooldownLabel.textContent = '受监督评估与打招呼中';
+    els.cooldownBar.classList.add('is-indeterminate');
+    els.cooldownBar.style.width = '60%';
   }
 
   // 当前处理中的职位
@@ -504,13 +660,16 @@ function renderExecControls() {
   }
 
   // 5 格计数器
-  const counts = snap.counts || {};
   els.cntScanned.textContent = String(counts.scanned ?? 0);
   els.cntEligible.textContent = String(counts.eligible ?? counts.ready ?? 0);
   els.cntSkipped.textContent = String(counts.skipped ?? 0);
   els.cntSent.textContent = String(counts.sent ?? 0);
   els.cntUnknown.textContent = String(counts.unknown ?? 0);
+
+  syncFilterCounterHighlight(els.filterJobStatus.value);
 }
+
+// ================== 精简折叠式职位结果列表 ==================
 
 function getJobStatusBadgeClass(status) {
   switch (status) {
@@ -533,11 +692,21 @@ function getJobStatusBadgeClass(status) {
   }
 }
 
-function getJobCardAccentClass(status) {
-  if (status === JOB_STATUS.READY) return 'is-eligible';
+function getScoreRingClass(status) {
+  if (status === JOB_STATUS.READY) return 'score-high';
   if (status === JOB_STATUS.SENT || status === JOB_STATUS.REPLIED || status === JOB_STATUS.INTERVIEW) {
-    return 'is-sent';
+    return 'score-sent';
   }
+  if (status === JOB_STATUS.NEEDS_CONFIRM || status === JOB_STATUS.CANDIDATE || status === JOB_STATUS.UNKNOWN_RESULT) {
+    return 'score-warn';
+  }
+  if (status === JOB_STATUS.FAILED || status === JOB_STATUS.PARSE_FAILED) {
+    return 'score-danger';
+  }
+  return 'score-low';
+}
+
+function getJobItemAccentClass(status) {
   if (status === JOB_STATUS.UNKNOWN_RESULT) return 'is-unknown';
   if (status === JOB_STATUS.FAILED || status === JOB_STATUS.PARSE_FAILED) return 'is-failed';
   return '';
@@ -546,98 +715,163 @@ function getJobCardAccentClass(status) {
 function filterJobsForDisplay(jobs, filterVal) {
   if (!Array.isArray(jobs)) return [];
   if (!filterVal || filterVal === 'all') return jobs;
+  if (filterVal === 'skipped_all') {
+    return jobs.filter((j) => SKIPPED_ALL_STATUSES.has(j?.status));
+  }
+  if (filterVal === 'sent_all') {
+    return jobs.filter((j) => SENT_ALL_STATUSES.has(j?.status));
+  }
   if (filterVal === 'deduplicated') {
     return jobs.filter((j) => j?.dedup?.blocked || DEDUP_JOB_STATUSES.has(j?.status));
   }
   return jobs.filter((j) => j?.status === filterVal);
 }
 
-function renderJobResultsList() {
+function computeJobsSignature(jobs, filterVal, manualExcluded) {
+  const parts = [filterVal, manualExcluded.join(',')];
+  for (const j of jobs) {
+    parts.push(`${j.jobKey}:${j.status}:${j.totalScore}:${j.completeness}:${(j.skipReasons || []).length}`);
+  }
+  return parts.join('|');
+}
+
+function renderJobResultsList(force = false) {
   const allJobs = Array.isArray(state.pageSnapshot.jobs) ? state.pageSnapshot.jobs : [];
   const filterVal = els.filterJobStatus.value;
-  const filtered = filterJobsForDisplay(allJobs, filterVal);
+  const manualIds = Array.isArray(state.rules?.exclude?.manualJobIds)
+    ? state.rules.exclude.manualJobIds
+    : [];
 
+  const sig = computeJobsSignature(allJobs, filterVal, manualIds);
+  if (!force && sig === state.lastJobsRenderSig) {
+    return;
+  }
+  state.lastJobsRenderSig = sig;
+
+  const filtered = filterJobsForDisplay(allJobs, filterVal);
   els.jobListCount.textContent = `${filtered.length}/${allJobs.length}`;
 
   if (filtered.length === 0) {
     const emptyMsg =
       allJobs.length === 0
         ? '打开 BOSS 直聘职位列表页后，点击「扫描当前页」查看 6 维可解释匹配结果。'
-        : '当前筛选条件下无匹配职位，可切换状态筛选查看。';
+        : '当前筛选条件下无匹配职位，可切换上方快捷筛选或下拉框查看。';
     els.jobResultsList.innerHTML = `<div class="empty-state">${escapeHtml(emptyMsg)}</div>`;
     return;
   }
 
-  const manualExcludedSet = new Set(state.rules?.exclude?.manualJobIds || []);
+  const manualExcludedSet = new Set(manualIds);
 
   const html = filtered
     .map((job) => {
+      const jobKey = job.jobKey || '';
       const status = job.status || JOB_STATUS.SKIPPED;
       const statusLabel = job.statusLabel || JOB_STATUS_LABELS[status] || status;
       const badgeCls = getJobStatusBadgeClass(status);
-      const cardCls = getJobCardAccentClass(status);
+      const ringCls = getScoreRingClass(status);
+      const itemCls = getJobItemAccentClass(status);
+      const isOpen = state.expandedJobKeys.has(jobKey);
 
       const metaParts = [job.company, job.city, job.experienceRaw, job.educationRaw]
         .map((v) => cleanText(v))
         .filter(Boolean);
 
+      const matched = Array.isArray(job.matchedKeywords) ? job.matchedKeywords : [];
+      const reasons = Array.isArray(job.skipReasons) ? job.skipReasons.filter(Boolean) : [];
+      const missing = Array.isArray(job.missingFields) ? job.missingFields : [];
+
+      // 折叠态单行摘要：有跳过/异常原因优先展示首因，否则展示前 3 个命中关键词
+      let summaryLineHtml = '';
+      if (reasons.length > 0) {
+        const reasonCls =
+          status === JOB_STATUS.EXCLUDED || status === JOB_STATUS.FAILED || status === JOB_STATUS.PARSE_FAILED
+            ? 'job-summary-reason is-danger'
+            : status === JOB_STATUS.NEEDS_CONFIRM || status === JOB_STATUS.UNKNOWN_RESULT
+              ? 'job-summary-reason is-warn'
+              : 'job-summary-reason';
+        summaryLineHtml = `<div class="job-summary-line"><span class="${reasonCls}">${escapeHtml(reasons[0])}</span></div>`;
+      } else if (matched.length > 0) {
+        const previewChips = matched
+          .slice(0, 3)
+          .map((kw) => `<span class="chip">${escapeHtml(kw)}</span>`)
+          .join('');
+        const moreChip =
+          matched.length > 3 ? `<span class="chip">+${escapeHtml(String(matched.length - 3))}</span>` : '';
+        summaryLineHtml = `<div class="job-summary-line">${previewChips}${moreChip}</div>`;
+      }
+
+      // 展开态 6 维微型横向进度条
       const dims = job.dimensions || {};
-      const dimCells = Object.entries(DIMENSION_LABELS)
+      const dimBarsHtml = Object.entries(DIMENSION_LABELS)
         .map(([k, label]) => {
           const d = dims[k];
-          const val =
-            d && d.configured === false
-              ? '不限'
-              : d && typeof d.rawScore === 'number'
-                ? String(Math.round(d.rawScore))
-                : '-';
-          return `<div class="dim-cell"><span>${escapeHtml(label)}</span><strong>${escapeHtml(val)}</strong></div>`;
+          const unconfigured = Boolean(d && d.configured === false);
+          const rawScore = !unconfigured && d && typeof d.rawScore === 'number' ? clamp(Math.round(d.rawScore), 0, 100, 0) : 0;
+          const displayVal = unconfigured ? '不限' : d && typeof d.rawScore === 'number' ? `${rawScore}` : '-';
+          const rowCls = unconfigured ? 'dim-bar-row is-unconfigured' : 'dim-bar-row';
+          return `
+            <div class="${rowCls}">
+              <div class="dim-bar-top"><span>${escapeHtml(label)}</span><strong>${escapeHtml(displayVal)}</strong></div>
+              <div class="dim-track"><div class="dim-fill" style="width:${unconfigured ? 0 : rawScore}%"></div></div>
+            </div>
+          `;
         })
         .join('');
 
-      const matchedChips = (job.matchedKeywords || [])
-        .slice(0, 10)
+      const allMatchedChips = matched
+        .slice(0, 12)
         .map((kw) => `<span class="chip">${escapeHtml(kw)}</span>`)
         .join('');
-
-      const missingChips = (job.missingFields || [])
+      const missingChips = missing
         .map((f) => `<span class="chip chip-missing">缺:${escapeHtml(MISSING_LABELS[f] || f)}</span>`)
         .join('');
 
-      const reasons = Array.isArray(job.skipReasons) ? job.skipReasons.filter(Boolean) : [];
-      const reasonCls =
+      const detailReasonCls =
         status === JOB_STATUS.EXCLUDED || status === JOB_STATUS.FAILED || status === JOB_STATUS.UNKNOWN_RESULT
           ? 'reason-list'
           : 'reason-list is-muted';
       const reasonsHtml =
         reasons.length > 0
-          ? `<ul class="${reasonCls}">${reasons.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}</ul>`
+          ? `<ul class="${detailReasonCls}">${reasons.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}</ul>`
           : '';
 
-      const isAlreadyExcluded =
-        status === JOB_STATUS.EXCLUDED || manualExcludedSet.has(job.jobKey);
+      const isAlreadyExcluded = status === JOB_STATUS.EXCLUDED || manualExcludedSet.has(jobKey);
       const cardIndexAttr = Number.isInteger(job.cardIndex) ? String(job.cardIndex) : '';
+      const scoreText = status === JOB_STATUS.PARSE_FAILED ? '--' : String(job.totalScore ?? 0);
 
       return `
-        <article class="job-card ${cardCls}">
-          <div class="job-card-head">
-            <div class="job-title-block">
-              <span class="job-title">${escapeHtml(job.title || '未命名职位')}</span>
-              ${job.salaryRaw ? `<span class="job-salary">${escapeHtml(job.salaryRaw)}</span>` : ''}
+        <article class="job-item ${itemCls} ${isOpen ? 'is-open' : ''}" data-job-key="${escapeHtml(jobKey)}">
+          <div class="job-summary" data-action="toggle-job" data-job-key="${escapeHtml(jobKey)}" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}">
+            <div class="score-ring ${ringCls}">
+              <span>${escapeHtml(scoreText)}</span>
+              <small>分</small>
             </div>
-            <span class="badge ${badgeCls}">${escapeHtml(statusLabel)}</span>
+            <div class="job-main">
+              <div class="job-row1">
+                <div class="job-title-wrap">
+                  <span class="job-title">${escapeHtml(job.title || '未命名职位')}</span>
+                  ${job.salaryRaw ? `<span class="job-salary">${escapeHtml(job.salaryRaw)}</span>` : ''}
+                </div>
+                <div class="job-row1-right">
+                  <span class="badge ${badgeCls}">${escapeHtml(statusLabel)}</span>
+                  <span class="job-chevron" aria-hidden="true">▾</span>
+                </div>
+              </div>
+              <div class="job-meta">${escapeHtml(metaParts.join(' · ') || '基础信息缺失')}</div>
+              ${summaryLineHtml}
+            </div>
           </div>
-          <div class="job-meta">${escapeHtml(metaParts.join(' · ') || '基础信息缺失')}</div>
-          <div class="job-score-row">
-            <span class="job-score-main">综合分 ${escapeHtml(String(job.totalScore ?? 0))} / 100</span>
-            <span class="job-completeness">完整度 ${escapeHtml(String(job.completeness ?? 0))}%</span>
-          </div>
-          <div class="dim-grid">${dimCells}</div>
-          ${matchedChips || missingChips ? `<div class="chip-row">${matchedChips}${missingChips}</div>` : ''}
-          ${reasonsHtml}
-          <div class="job-card-foot">
-            <button type="button" class="btn btn-outline btn-xs" data-action="highlight" data-job-key="${escapeHtml(job.jobKey || '')}" data-card-index="${escapeHtml(cardIndexAttr)}">定位卡片</button>
-            <button type="button" class="btn btn-outline-danger btn-xs" data-action="exclude" data-job-key="${escapeHtml(job.jobKey || '')}" ${isAlreadyExcluded ? 'disabled' : ''}>${isAlreadyExcluded ? '已排除' : '手工排除'}</button>
+          <div class="job-detail">
+            <div class="dim-bars">${dimBarsHtml}</div>
+            ${allMatchedChips || missingChips ? `<div class="chip-row">${allMatchedChips}${missingChips}</div>` : ''}
+            ${reasonsHtml}
+            <div class="job-card-foot">
+              <span class="job-completeness">详情完整度 ${escapeHtml(String(job.completeness ?? 0))}%</span>
+              <div class="job-foot-actions">
+                <button type="button" class="btn btn-outline btn-xs" data-action="highlight" data-job-key="${escapeHtml(jobKey)}" data-card-index="${escapeHtml(cardIndexAttr)}">定位卡片</button>
+                <button type="button" class="btn btn-outline-danger btn-xs" data-action="exclude" data-job-key="${escapeHtml(jobKey)}" ${isAlreadyExcluded ? 'disabled' : ''}>${isAlreadyExcluded ? '已排除' : '手工排除'}</button>
+              </div>
+            </div>
           </div>
         </article>
       `;
@@ -647,7 +881,37 @@ function renderJobResultsList() {
   els.jobResultsList.innerHTML = html;
 }
 
-// ================== Tab 2: 求职条件 ==================
+// ================== Tab 2: 求职条件（Tag 胶囊 + 粘性保存条） ==================
+
+function initProfileTagInputs() {
+  tagInputs.positions = createTagInput({
+    container: els.tagBoxPositions,
+    hiddenInput: els.pfPositions,
+    placeholder: '如：AI算法工程师（回车添加）',
+    onChange: () => setProfileDirty(true)
+  });
+  tagInputs.cities = createTagInput({
+    container: els.tagBoxCities,
+    hiddenInput: els.pfCities,
+    placeholder: '如：成都、上海（留空不限）',
+    onChange: () => setProfileDirty(true)
+  });
+  tagInputs.skills = createTagInput({
+    container: els.tagBoxSkills,
+    hiddenInput: els.pfSkills,
+    placeholder: '如：Python, PyTorch, RAG',
+    onChange: () => setProfileDirty(true)
+  });
+
+  // 标签点击聚焦对应 Tag 输入框
+  for (const lbl of document.querySelectorAll('label[data-tag-focus]')) {
+    lbl.addEventListener('click', (event) => {
+      event.preventDefault();
+      const targetKey = lbl.dataset.tagFocus;
+      tagInputs[targetKey]?.focus?.();
+    });
+  }
+}
 
 function renderProfileForm(profile, forceOverwrite = false) {
   const p = profile || DEFAULT_PROFILE;
@@ -663,12 +927,13 @@ function renderProfileForm(profile, forceOverwrite = false) {
 
   if (state.profileDirty && !forceOverwrite) return;
 
-  els.pfPositions.value = (p.targetPositions || []).join(', ');
-  els.pfCities.value = (p.targetCities || []).join(', ');
+  tagInputs.positions?.setTags(p.targetPositions || [], { notify: false });
+  tagInputs.cities?.setTags(p.targetCities || [], { notify: false });
+  tagInputs.skills?.setTags(p.skills || [], { notify: false });
+
   els.pfAllowRemote.checked = Boolean(p.allowRemote);
   els.pfMinSalary.value = p.minSalaryK > 0 ? String(p.minSalaryK) : '';
   els.pfMaxSalary.value = p.maxSalaryK > 0 ? String(p.maxSalaryK) : '';
-  els.pfSkills.value = (p.skills || []).join(', ');
   els.pfExperience.value =
     p.experienceYears !== null && p.experienceYears !== undefined && p.experienceYears !== ''
       ? String(p.experienceYears)
@@ -680,10 +945,17 @@ function renderProfileForm(profile, forceOverwrite = false) {
 
 function setProfileDirty(dirty) {
   state.profileDirty = Boolean(dirty);
-  els.profileDirtyHint.hidden = !state.profileDirty;
+  els.profileStickyBar.classList.toggle('is-dirty', state.profileDirty);
+  els.profileDirtyDot.hidden = !state.profileDirty;
+
   if (state.profileDirty) {
+    els.profileDirtyHint.textContent = '有未保存修改，请保存并确认后方可自动执行';
     els.profileConfirmBadge.textContent = '有未保存修改';
     els.profileConfirmBadge.className = 'badge badge-warn';
+  } else {
+    els.profileDirtyHint.textContent = state.profile.confirmed
+      ? '当前条件已确认生效'
+      : '填写完毕后点击保存并确认生效';
   }
 }
 
@@ -702,10 +974,15 @@ async function handleSaveProfile(event) {
   event.preventDefault();
   showProfileFeedback('');
 
+  // 提交前强制落盘尚未按回车的胶囊文本
+  tagInputs.positions?.commitPending();
+  tagInputs.cities?.commitPending();
+  tagInputs.skills?.commitPending();
+
   const targetPositions = parseKeywordList(els.pfPositions.value);
   if (targetPositions.length === 0) {
     showProfileFeedback('请至少填写 1 个目标岗位关键词（例如：AI算法工程师）', false);
-    els.pfPositions.focus();
+    tagInputs.positions?.focus();
     return;
   }
 
@@ -732,7 +1009,6 @@ async function handleSaveProfile(event) {
     confirmed: true
   };
 
-  // 保存前先与当前规则做冲突校验
   const check = validateRulesConflict(payload, state.rules);
   if (!check.valid) {
     showProfileFeedback(check.errors.join('；'), false);
@@ -765,7 +1041,7 @@ async function handleSaveProfile(event) {
   }
 }
 
-// ================== Tab 3: 台账与回复率 + DPR 高清 Canvas 趋势图 ==================
+// ================== Tab 3: 台账与回复率 + DPR 高清悬停 Canvas 柱图 ==================
 
 function renderStatsCards() {
   const stats = state.stats || {};
@@ -824,6 +1100,22 @@ function drawRoundedTopRect(ctx, x, y, w, h, radius) {
   ctx.fill();
 }
 
+function getThemeChartPalette() {
+  const cs = getComputedStyle(document.documentElement);
+  const readVar = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
+  const isDark = document.documentElement.dataset.theme === 'dark';
+  return {
+    greetedBar: readVar('--chart-greeted', isDark ? '#e68a4c' : '#d97736'),
+    repliedBar: readVar('--chart-replied', isDark ? '#5ca4c4' : '#3b6b82'),
+    grid: readVar('--border', '#e8dfd3'),
+    axis: readVar('--border-strong', '#d5c7b6'),
+    mutedText: readVar('--text-muted', '#85776b'),
+    labelText: readVar('--text-secondary', '#5c5047'),
+    valueText: readVar('--text-primary', '#29211b'),
+    hoverCol: isDark ? 'rgba(230, 138, 76, 0.14)' : 'rgba(217, 119, 54, 0.1)'
+  };
+}
+
 function drawTrendChart(trend7Days = []) {
   const canvas = els.trendCanvas;
   if (!canvas) return;
@@ -835,7 +1127,6 @@ function drawTrendChart(trend7Days = []) {
   const cssW = Math.floor(rect.width);
   const cssH = Math.floor(rect.height);
 
-  // 当前 Tab 隐藏导致宽度为 0 时等待切回 Tab 时重绘
   if (cssW <= 0 || cssH <= 0) return;
 
   const dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -848,46 +1139,72 @@ function drawTrendChart(trend7Days = []) {
   const maxVal = items.reduce((m, it) => Math.max(m, Number(it.greeted || 0), Number(it.replied || 0)), 0);
 
   if (items.length === 0 || maxVal <= 0) {
+    state.chartLayout = null;
+    els.trendTooltip.hidden = true;
     els.trendEmpty.hidden = false;
     return;
   }
   els.trendEmpty.hidden = true;
 
+  const palette = getThemeChartPalette();
   const padTop = 18;
   const padRight = 10;
   const padBottom = 26;
   const padLeft = 30;
   const plotW = Math.max(20, cssW - padLeft - padRight);
   const plotH = Math.max(20, cssH - padTop - padBottom);
+  const groupW = plotW / items.length;
+
+  state.chartLayout = {
+    cssW,
+    cssH,
+    padTop,
+    padLeft,
+    plotW,
+    plotH,
+    groupW,
+    items
+  };
 
   const ticks = buildUniqueIntegerTicks(maxVal);
   const yMax = ticks[ticks.length - 1] || 1;
 
   // 水平网格线与唯一 Y 轴整数刻度
-  ctx.font = '10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.font = '10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
 
   for (const tick of ticks) {
     const y = padTop + plotH - (tick / yMax) * plotH;
-    ctx.strokeStyle = tick === 0 ? '#cbd5e1' : '#e2e8f0';
+    ctx.strokeStyle = tick === 0 ? palette.axis : palette.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padLeft, Math.round(y) + 0.5);
     ctx.lineTo(cssW - padRight, Math.round(y) + 0.5);
     ctx.stroke();
 
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = palette.mutedText;
     ctx.fillText(String(tick), padLeft - 6, y);
   }
 
-  // 7 组并列柱状图（沟通数 + 回复数）
-  const groupW = plotW / items.length;
+  // 7 组并列圆角渐变柱
   const barGap = 3;
   const barW = Math.max(5, Math.min(14, Math.floor((groupW - 10) / 2)));
 
   items.forEach((item, idx) => {
-    const centerX = padLeft + groupW * idx + groupW / 2;
+    const colLeft = padLeft + groupW * idx;
+    const centerX = colLeft + groupW / 2;
+
+    if (idx === state.chartHoverIndex) {
+      ctx.fillStyle = palette.hoverCol;
+      ctx.beginPath();
+      ctx.roundRect?.(colLeft + 2, padTop - 4, groupW - 4, plotH + 4, 6);
+      if (!ctx.roundRect) {
+        ctx.rect(colLeft + 2, padTop - 4, groupW - 4, plotH + 4);
+      }
+      ctx.fill();
+    }
+
     const greeted = Number(item.greeted || 0);
     const replied = Number(item.replied || 0);
 
@@ -898,38 +1215,103 @@ function drawTrendChart(trend7Days = []) {
     const gY = padTop + plotH - gH;
     const rY = padTop + plotH - rH;
 
-    // 沟通柱（青绿 #00bebd）
     if (greeted > 0) {
-      ctx.fillStyle = '#00bebd';
+      ctx.fillStyle = palette.greetedBar;
       drawRoundedTopRect(ctx, gX, gY, barW, gH, 3);
-      ctx.fillStyle = '#0e7490';
+      ctx.fillStyle = palette.greetedBar;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       ctx.fillText(String(greeted), gX + barW / 2, gY - 2);
     }
 
-    // 回复柱（深青 #0e7490）
     if (replied > 0) {
-      ctx.fillStyle = '#0e7490';
+      ctx.fillStyle = palette.repliedBar;
       drawRoundedTopRect(ctx, rX, rY, barW, rH, 3);
-      ctx.fillStyle = '#0f172a';
+      ctx.fillStyle = palette.repliedBar;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       ctx.fillText(String(replied), rX + barW / 2, rY - 2);
     }
 
-    // X 轴日期标签
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = idx === state.chartHoverIndex ? palette.valueText : palette.labelText;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillText(String(item.label || item.date?.slice(5) || ''), centerX, padTop + plotH + 7);
   });
 }
 
+function handleChartMouseMove(event) {
+  const layout = state.chartLayout;
+  if (!layout || !layout.items.length) {
+    els.trendTooltip.hidden = true;
+    return;
+  }
+  const rect = els.trendCanvas.getBoundingClientRect();
+  const x = event.clientX - rect.left;
+  const y = event.clientY - rect.top;
+
+  if (x < layout.padLeft || x > layout.padLeft + layout.plotW || y < 0 || y > layout.cssH) {
+    handleChartMouseLeave();
+    return;
+  }
+
+  const idx = clamp(Math.floor((x - layout.padLeft) / layout.groupW), 0, layout.items.length - 1, 0);
+  const item = layout.items[idx];
+  if (!item) return;
+
+  if (state.chartHoverIndex !== idx) {
+    state.chartHoverIndex = idx;
+    drawTrendChart(layout.items);
+  }
+
+  const greeted = Number(item.greeted || 0);
+  const replied = Number(item.replied || 0);
+  const rate = greeted > 0 ? `${Math.min(100, (replied / greeted) * 100).toFixed(1)}%` : '0.0%';
+  const dateLabel = item.date || item.label || '';
+
+  els.trendTooltip.textContent = `${dateLabel}｜沟通 ${greeted} · 回复 ${replied} · 回复率 ${rate}`;
+  els.trendTooltip.hidden = false;
+
+  const tipW = els.trendTooltip.offsetWidth || 160;
+  const centerX = layout.padLeft + layout.groupW * idx + layout.groupW / 2;
+  const left = clamp(centerX - tipW / 2, 4, Math.max(4, layout.cssW - tipW - 4), 4);
+  els.trendTooltip.style.left = `${Math.round(left)}px`;
+  els.trendTooltip.style.top = '4px';
+}
+
+function handleChartMouseLeave() {
+  if (state.chartHoverIndex !== -1) {
+    state.chartHoverIndex = -1;
+    drawTrendChart(state.stats?.trend7Days || []);
+  }
+  els.trendTooltip.hidden = true;
+}
+
+// ================== 台账列表与快捷筛选 ==================
+
 function getRecordItemClass(status) {
   if (status === JOB_STATUS.UNKNOWN_RESULT) return 'is-unknown';
   if (status === JOB_STATUS.FAILED) return 'is-failed';
   return '';
+}
+
+function getRecordSelectSemanticClass(status) {
+  switch (status) {
+    case JOB_STATUS.SENT:
+      return 'status-sent';
+    case JOB_STATUS.REPLIED:
+      return 'status-replied';
+    case JOB_STATUS.INTERVIEW:
+      return 'status-interview';
+    case JOB_STATUS.REJECTED:
+      return 'status-rejected';
+    case JOB_STATUS.UNKNOWN_RESULT:
+      return 'status-unknown';
+    case JOB_STATUS.FAILED:
+      return 'status-failed';
+    default:
+      return '';
+  }
 }
 
 function buildRecordStatusOptions(currentStatus) {
@@ -958,6 +1340,12 @@ function buildRecordStatusOptions(currentStatus) {
     .join('');
 }
 
+function syncRecordQuickPills(statusVal) {
+  for (const btn of els.recordQuickPills) {
+    btn.classList.toggle('is-active', btn.dataset.recFilter === statusVal);
+  }
+}
+
 function renderRecordsList() {
   const list = state.records;
   els.recordsCount.textContent = String(list.length);
@@ -973,6 +1361,7 @@ function renderRecordsList() {
       const statusLabel = JOB_STATUS_LABELS[status] || status;
       const badgeCls = getJobStatusBadgeClass(status);
       const itemCls = getRecordItemClass(status);
+      const selectCls = getRecordSelectSemanticClass(status);
 
       const subParts = [rec.company, rec.city, rec.salaryRaw]
         .map((v) => cleanText(v))
@@ -999,7 +1388,7 @@ function renderRecordsList() {
           ${showReason ? `<div class="record-reason">${escapeHtml(rec.reason)}</div>` : ''}
           <div class="record-bottom">
             <span class="record-time">${escapeHtml(timeLabel)}</span>
-            <select class="record-status-select" data-job-key="${escapeHtml(rec.jobKey || '')}" aria-label="更新沟通状态">
+            <select class="record-status-select ${selectCls}" data-job-key="${escapeHtml(rec.jobKey || '')}" aria-label="更新沟通状态">
               ${buildRecordStatusOptions(status)}
             </select>
           </div>
@@ -1012,14 +1401,27 @@ function renderRecordsList() {
 }
 
 async function loadRecords() {
-  const status = els.filterRecordStatus.value;
+  const filterVal = els.filterRecordStatus.value;
+  syncRecordQuickPills(filterVal);
+
+  const isGroupFilter = filterVal === 'replied_group' || filterVal === 'anomaly_group';
+  const backendStatus = isGroupFilter ? 'all' : filterVal;
   const search = cleanText(els.searchRecords.value);
-  const res = await sendToBackground(MSG.GET_RECORDS, { status, search });
+
+  const res = await sendToBackground(MSG.GET_RECORDS, { status: backendStatus, search });
   if (!res.ok) {
     showToast(res.error || '加载沟通台账失败', 'error');
     return;
   }
-  state.records = Array.isArray(res.data?.records) ? res.data.records : [];
+
+  let records = Array.isArray(res.data?.records) ? res.data.records : [];
+  if (filterVal === 'replied_group') {
+    records = records.filter((r) => REPLIED_GROUP_STATUSES.has(r.status));
+  } else if (filterVal === 'anomaly_group') {
+    records = records.filter((r) => ANOMALY_GROUP_STATUSES.has(r.status));
+  }
+
+  state.records = records;
   renderRecordsList();
 }
 
@@ -1051,22 +1453,51 @@ async function handleRecordStatusChange(selectEl) {
   }
 }
 
-// ================== Tab 4: 运行日志 ==================
+// ================== Tab 4: 运行日志（搜索 + 异常筛选 + 一键复制诊断） ==================
+
+function syncLogQuickPills(levelVal) {
+  for (const btn of els.logQuickPills) {
+    btn.classList.toggle('is-active', btn.dataset.logFilter === levelVal);
+  }
+}
 
 function renderLogsList() {
-  const list = state.logs;
-  els.logsCount.textContent = String(list.length);
+  const levelFilter = els.filterLogLevel.value;
+  const query = cleanText(els.searchLogs.value).toLowerCase();
+  syncLogQuickPills(levelFilter);
 
-  if (list.length === 0) {
-    els.logsList.innerHTML = '<div class="empty-state">暂无运行日志。</div>';
+  let filtered = state.logs;
+  if (levelFilter === 'warn_error') {
+    filtered = filtered.filter((l) => {
+      const lv = String(l.level || '').toLowerCase();
+      return lv === 'warn' || lv === 'error';
+    });
+  } else if (levelFilter && levelFilter !== 'all') {
+    filtered = filtered.filter((l) => String(l.level || '').toLowerCase() === levelFilter);
+  }
+
+  if (query) {
+    filtered = filtered.filter((l) => {
+      const hay = `${l.event || ''} ${l.title || ''} ${l.company || ''} ${l.reason || ''} ${l.status || ''}`.toLowerCase();
+      return hay.includes(query);
+    });
+  }
+
+  state.renderedLogs = filtered;
+  els.logsCount.textContent = `${filtered.length}/${state.logs.length}`;
+
+  if (filtered.length === 0) {
+    els.logsList.innerHTML = '<div class="empty-state">当前条件下暂无匹配的运行日志。</div>';
     return;
   }
 
-  const html = list
-    .map((log) => {
+  const html = filtered
+    .map((log, idx) => {
       const level = String(log.level || 'info').toLowerCase();
       const levelCls =
         level === 'error' ? 'level-error' : level === 'warn' ? 'level-warn' : 'level-info';
+      const pillCls =
+        level === 'error' ? 'is-error' : level === 'warn' ? 'is-warn' : '';
       const timeStr = log.timestamp ? formatLocalDateTime(log.timestamp) : '';
       const shortSess = log.sessionId ? ` · 会话:${String(log.sessionId).slice(-6)}` : '';
       const jobInfo = [log.title, log.company].filter(Boolean).join(' @ ');
@@ -1087,6 +1518,9 @@ function renderLogsList() {
             detailHtml = `
               <details class="log-detail">
                 <summary>诊断详情</summary>
+                <div class="log-detail-bar">
+                  <button type="button" class="btn btn-outline btn-xs" data-action="copy-log-detail" data-log-index="${escapeHtml(String(idx))}">复制诊断</button>
+                </div>
                 <pre class="log-detail-pre">${escapeHtml(pretty)}</pre>
               </details>
             `;
@@ -1100,7 +1534,7 @@ function renderLogsList() {
         <article class="log-item ${levelCls}">
           <div class="log-head">
             <span>${escapeHtml(timeStr)}${escapeHtml(shortSess)}</span>
-            <span>${escapeHtml(level.toUpperCase())}</span>
+            <span class="log-level-pill ${pillCls}">${escapeHtml(level.toUpperCase())}</span>
           </div>
           <div class="log-event">${escapeHtml(log.event || 'event')}${extraMeta ? ` · ${escapeHtml(extraMeta)}` : ''}</div>
           ${log.reason ? `<div class="log-msg">${escapeHtml(log.reason)}</div>` : ''}
@@ -1114,14 +1548,28 @@ function renderLogsList() {
 }
 
 async function loadLogs() {
-  const level = els.filterLogLevel.value;
-  const res = await sendToBackground(MSG.GET_LOGS, { level, limit: 200 });
+  const res = await sendToBackground(MSG.GET_LOGS, { level: 'all', limit: 200 });
   if (!res.ok) {
     showToast(res.error || '加载运行日志失败', 'error');
     return;
   }
   state.logs = Array.isArray(res.data?.logs) ? res.data.logs : [];
   renderLogsList();
+}
+
+async function handleCopyLogDetail(btn) {
+  const idx = Number(btn.dataset.logIndex);
+  const log = Number.isInteger(idx) ? state.renderedLogs[idx] : null;
+  if (!log || log.detail === undefined || log.detail === null) return;
+
+  const text =
+    typeof log.detail === 'string' ? log.detail : JSON.stringify(log.detail, null, 2);
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('已复制诊断详情 JSON', 'ok');
+  } catch {
+    showToast('复制失败，请手动展开选中文本复制', 'error');
+  }
 }
 
 async function handleExportLogs() {
@@ -1159,6 +1607,7 @@ async function handleClearLogsOnly() {
     return;
   }
   state.logs = [];
+  state.renderedLogs = [];
   renderLogsList();
   showToast('运行日志已清空（已沟通去重台账不受影响）', 'ok');
 }
@@ -1197,7 +1646,7 @@ function applyExecSnapshot(snapshot) {
   renderTopHeader();
   renderBlockerBanner();
   renderExecControls();
-  renderJobResultsList();
+  renderJobResultsList(false);
   renderStatsCards();
 
   if (
@@ -1228,15 +1677,27 @@ async function refreshBackgroundState() {
   state.profile = d.profile || { ...DEFAULT_PROFILE };
   state.rules = d.rules || state.rules;
   state.execConfig = d.execConfig || { ...DEFAULT_EXEC_CONFIG };
-  state.onboarding = d.onboarding || { completed: false, completedAt: null };
+  state.onboarding = d.onboarding || {
+    completed: false,
+    completedAt: null,
+    disclaimerAccepted: false,
+    disclaimerAcceptedAt: null,
+    guideViewed: false,
+    guideViewedAt: null
+  };
   state.stats = d.stats || state.stats;
 
+  if (state.execConfig.uiTheme) {
+    syncTheme(state.execConfig.uiTheme, { redrawChart: false });
+  }
+
+  firstRunGate?.sync(state.onboarding);
   renderOnboardingCard();
   renderTopHeader();
   renderExecControls();
   renderProfileForm(state.profile, false);
   renderStatsCards();
-  renderJobResultsList();
+  renderJobResultsList(false);
 }
 
 async function refreshActiveTabStatus() {
@@ -1261,6 +1722,7 @@ async function refreshActiveTabStatus() {
     applyExecSnapshot(res.data);
   } else {
     state.lastSnapshotSignature = '';
+    state.lastJobsRenderSig = '';
     state.pageSnapshot = {
       ...state.pageSnapshot,
       status: EXEC_STATUS.IDLE,
@@ -1274,14 +1736,14 @@ async function refreshActiveTabStatus() {
       },
       currentJob: null,
       blocker: null,
-      counts: { scanned: 0, eligible: 0, skipped: 0, sent: 0, unknown: 0 },
+      counts: { scanned: 0, eligible: 0, skipped: 0, sent: 0, unknown: 0, sessionSent: 0, sessionLimit: null },
       jobs: [],
       cooldown: { active: false, totalSec: 0, totalMs: 0, remainingMs: 0, remainingText: '0.0s', progress: 0 }
     };
     renderTopHeader();
     renderBlockerBanner();
     renderExecControls();
-    renderJobResultsList();
+    renderJobResultsList(true);
   }
 }
 
@@ -1382,7 +1844,6 @@ async function executeStartNow() {
   els.startConfirmBox.hidden = true;
   clearManualBlocker();
 
-  // 启动前本地预检规则冲突与求职条件确认状态，直接给出清晰持续阻断横幅
   if (!state.profile.confirmed) {
     setManualBlocker({
       kind: 'config_conflict',
@@ -1401,7 +1862,7 @@ async function executeStartNow() {
       title: '无法启动：匹配规则存在冲突',
       what: check.errors.join('；'),
       sentStatus: '未向任何岗位发送消息',
-      nextStep: '请点击右上角「规则设置」修正冲突项后重试。'
+      nextStep: '请点击右上角齿轮图标进入「规则设置」修正冲突项后重试。'
     });
     return;
   }
@@ -1489,54 +1950,77 @@ async function handleEmergencyStop() {
   showToast('已执行紧急停止：关闭总开关并中止全部活动任务', 'warn');
 }
 
+function toggleJobCardExpanded(summaryEl) {
+  const jobKey = summaryEl.dataset.jobKey;
+  if (!jobKey) return;
+  const item = summaryEl.closest('.job-item');
+  if (!item) return;
+
+  if (state.expandedJobKeys.has(jobKey)) {
+    state.expandedJobKeys.delete(jobKey);
+    item.classList.remove('is-open');
+    summaryEl.setAttribute('aria-expanded', 'false');
+  } else {
+    state.expandedJobKeys.add(jobKey);
+    item.classList.add('is-open');
+    summaryEl.setAttribute('aria-expanded', 'true');
+  }
+}
+
 async function handleJobCardAction(event) {
   const btn = event.target.closest('button[data-action]');
-  if (!btn) return;
-  const action = btn.dataset.action;
-  const jobKey = btn.dataset.jobKey || '';
-  const cardIndexRaw = btn.dataset.cardIndex;
-  const cardIndex = cardIndexRaw !== '' && cardIndexRaw !== undefined ? Number(cardIndexRaw) : undefined;
+  if (btn) {
+    const action = btn.dataset.action;
+    const jobKey = btn.dataset.jobKey || '';
+    const cardIndexRaw = btn.dataset.cardIndex;
+    const cardIndex = cardIndexRaw !== '' && cardIndexRaw !== undefined ? Number(cardIndexRaw) : undefined;
 
-  if (action === 'highlight') {
-    const res = await sendCommandToActiveTab(MSG.CMD_HIGHLIGHT_JOB, { jobKey, cardIndex });
-    if (!res.ok) {
-      showToast(res.error || '无法在当前页面定位该职位卡片', 'error');
-    } else {
-      showToast('已在页面滚动定位并高亮该职位卡片', 'ok');
+    if (action === 'highlight') {
+      const res = await sendCommandToActiveTab(MSG.CMD_HIGHLIGHT_JOB, { jobKey, cardIndex });
+      if (!res.ok) {
+        showToast(res.error || '无法在当前页面定位该职位卡片', 'error');
+      } else {
+        showToast('已在页面滚动定位并高亮该职位卡片', 'ok');
+      }
+      return;
+    }
+
+    if (action === 'exclude' && jobKey) {
+      btn.disabled = true;
+      const prevIds = Array.isArray(state.rules?.exclude?.manualJobIds)
+        ? state.rules.exclude.manualJobIds
+        : [];
+      const nextIds = [...new Set([...prevIds, jobKey])];
+      const nextRules = {
+        ...state.rules,
+        exclude: {
+          ...state.rules.exclude,
+          manualJobIds: nextIds
+        }
+      };
+
+      const saveRes = await sendToBackground(MSG.SAVE_RULES, nextRules);
+      if (!saveRes.ok) {
+        btn.disabled = false;
+        showToast(saveRes.error || '手工排除失败', 'error');
+        return;
+      }
+      state.rules = saveRes.data?.rules || nextRules;
+
+      const scanRes = await sendCommandToActiveTab(MSG.CMD_SCAN_PAGE);
+      if (scanRes.ok && scanRes.data) {
+        applyExecSnapshot(scanRes.data);
+      } else {
+        renderJobResultsList(true);
+      }
+      showToast('已将该职位加入手工排除名单', 'ok');
     }
     return;
   }
 
-  if (action === 'exclude' && jobKey) {
-    btn.disabled = true;
-    const prevIds = Array.isArray(state.rules?.exclude?.manualJobIds)
-      ? state.rules.exclude.manualJobIds
-      : [];
-    const nextIds = [...new Set([...prevIds, jobKey])];
-    const nextRules = {
-      ...state.rules,
-      exclude: {
-        ...state.rules.exclude,
-        manualJobIds: nextIds
-      }
-    };
-
-    const saveRes = await sendToBackground(MSG.SAVE_RULES, nextRules);
-    if (!saveRes.ok) {
-      btn.disabled = false;
-      showToast(saveRes.error || '手工排除失败', 'error');
-      return;
-    }
-    state.rules = saveRes.data?.rules || nextRules;
-
-    // 同步重新扫描当前页，使排除状态立即体现在列表与角标中
-    const scanRes = await sendCommandToActiveTab(MSG.CMD_SCAN_PAGE);
-    if (scanRes.ok && scanRes.data) {
-      applyExecSnapshot(scanRes.data);
-    } else {
-      renderJobResultsList();
-    }
-    showToast('已将该职位加入手工排除名单', 'ok');
+  const summaryEl = event.target.closest('.job-summary[data-action="toggle-job"]');
+  if (summaryEl) {
+    toggleJobCardExpanded(summaryEl);
   }
 }
 
@@ -1568,19 +2052,34 @@ function switchTab(tabName) {
 
 const debouncedLoadRecords = debounce(() => {
   loadRecords();
-}, 240);
+}, 220);
+
+const debouncedFilterLogs = debounce(() => {
+  renderLogsList();
+}, 150);
 
 function bindEvents() {
-  // 顶部操作
+  // 顶部操作与弹窗
+  els.btnToggleTheme?.addEventListener('click', handleToggleTheme);
   els.btnOpenGuide?.addEventListener('click', () => {
-    if (els.guideModal) els.guideModal.hidden = false;
+    if (firstRunGate) {
+      firstRunGate.openGuide();
+    } else if (els.guideModal) {
+      els.guideModal.hidden = false;
+    }
   });
   const closeGuideModal = () => {
-    if (els.guideModal) els.guideModal.hidden = true;
+    if (firstRunGate?.isMandatoryGuideOpen()) return;
+    if (firstRunGate) {
+      firstRunGate.closeGuide();
+    } else if (els.guideModal) {
+      els.guideModal.hidden = true;
+    }
   };
   els.btnCloseGuide?.addEventListener('click', closeGuideModal);
   els.btnGuideOk?.addEventListener('click', closeGuideModal);
   els.btnGuideGotoOptions?.addEventListener('click', () => {
+    if (firstRunGate?.isMandatoryGuideOpen()) return;
     closeGuideModal();
     chrome.runtime?.openOptionsPage?.();
   });
@@ -1592,6 +2091,7 @@ function bindEvents() {
       closeGuideModal();
     }
   });
+
   els.btnOpenOptions.addEventListener('click', () => {
     chrome.runtime?.openOptionsPage?.();
   });
@@ -1636,18 +2136,40 @@ function bindEvents() {
   els.btnPauseResume.addEventListener('click', handlePauseOrResume);
   els.btnStopExec.addEventListener('click', handleStopExec);
   els.btnEmergencyStop.addEventListener('click', handleEmergencyStop);
-  els.filterJobStatus.addEventListener('change', renderJobResultsList);
+  els.btnEmergencyStopIdle?.addEventListener('click', handleEmergencyStop);
+
+  // 5 格快捷筛选计数器与下拉框双向联动
+  els.filterCounters?.addEventListener('click', (event) => {
+    const btn = event.target.closest('.fc-btn[data-filter]');
+    if (!btn) return;
+    const filterVal = btn.dataset.filter || 'all';
+    els.filterJobStatus.value = filterVal;
+    syncFilterCounterHighlight(filterVal);
+    renderJobResultsList(true);
+  });
+
+  els.filterJobStatus.addEventListener('change', () => {
+    syncFilterCounterHighlight(els.filterJobStatus.value);
+    renderJobResultsList(true);
+  });
+
   els.jobResultsList.addEventListener('click', handleJobCardAction);
+  els.jobResultsList.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      const summaryEl = event.target.closest('.job-summary[data-action="toggle-job"]');
+      if (summaryEl) {
+        event.preventDefault();
+        toggleJobCardExpanded(summaryEl);
+      }
+    }
+  });
 
   // Tab 2 求职条件表单
   els.formProfile.addEventListener('submit', handleSaveProfile);
   const profileInputs = [
-    els.pfPositions,
-    els.pfCities,
     els.pfAllowRemote,
     els.pfMinSalary,
     els.pfMaxSalary,
-    els.pfSkills,
     els.pfExperience,
     els.pfEducation,
     els.pfNote
@@ -1657,11 +2179,20 @@ function bindEvents() {
     input.addEventListener('change', () => setProfileDirty(true));
   }
 
-  // Tab 3 台账与回复率
+  // Tab 3 台账与回复率 + Canvas 悬停
+  els.trendCanvas?.addEventListener('mousemove', handleChartMouseMove);
+  els.trendCanvas?.addEventListener('mouseleave', handleChartMouseLeave);
+
   els.btnRefreshRecords.addEventListener('click', async () => {
     await Promise.all([refreshStats(), loadRecords()]);
     showToast('台账与回复率统计已刷新', 'info');
   });
+  for (const pill of els.recordQuickPills) {
+    pill.addEventListener('click', () => {
+      els.filterRecordStatus.value = pill.dataset.recFilter || 'all';
+      loadRecords();
+    });
+  }
   els.filterRecordStatus.addEventListener('change', loadRecords);
   els.searchRecords.addEventListener('input', debouncedLoadRecords);
   els.recordsList.addEventListener('change', (event) => {
@@ -1669,11 +2200,24 @@ function bindEvents() {
     if (sel) handleRecordStatusChange(sel);
   });
 
-  // Tab 4 运行日志
-  els.filterLogLevel.addEventListener('change', loadLogs);
+  // Tab 4 运行日志（搜索 + 快捷筛选 + 复制诊断）
+  for (const pill of els.logQuickPills) {
+    pill.addEventListener('click', () => {
+      els.filterLogLevel.value = pill.dataset.logFilter || 'all';
+      renderLogsList();
+    });
+  }
+  els.filterLogLevel.addEventListener('change', renderLogsList);
+  els.searchLogs.addEventListener('input', debouncedFilterLogs);
   els.btnRefreshLogs.addEventListener('click', loadLogs);
   els.btnExportLogs.addEventListener('click', handleExportLogs);
   els.btnClearLogs.addEventListener('click', handleClearLogsOnly);
+  els.logsList.addEventListener('click', (event) => {
+    const copyBtn = event.target.closest('button[data-action="copy-log-detail"]');
+    if (copyBtn) {
+      handleCopyLogDetail(copyBtn);
+    }
+  });
 
   // 窗口缩放时重绘高清趋势图
   window.addEventListener(
@@ -1691,6 +2235,13 @@ function bindEvents() {
       if (message?.type === MSG.EVT_EXEC_UPDATE && message.payload) {
         applyExecSnapshot(message.payload);
       } else if (message?.type === MSG.EVT_CONFIG_UPDATED) {
+        if (message.payload?.execConfig?.uiTheme) {
+          syncTheme(message.payload.execConfig.uiTheme);
+        }
+        if (message.payload?.onboarding) {
+          state.onboarding = { ...state.onboarding, ...message.payload.onboarding };
+          firstRunGate?.sync(state.onboarding);
+        }
         refreshBackgroundState();
       }
     });
@@ -1740,133 +2291,49 @@ function attachUiErrorLogger() {
   });
 }
 
-function initHelpTooltips() {
-  const popover = document.createElement('div');
-  popover.className = 'help-tooltip-popover';
-  popover.setAttribute('role', 'tooltip');
-  popover.hidden = true;
-  document.body.appendChild(popover);
-
-  let activeTrigger = null;
-
-  function positionPopover(trigger) {
-    const tipText = trigger?.dataset?.tip || '';
-    if (!tipText) {
-      hidePopover();
-      return;
-    }
-    popover.textContent = tipText;
-    popover.style.visibility = 'hidden';
-    popover.hidden = false;
-
-    const triggerRect = trigger.getBoundingClientRect();
-    const tipRect = popover.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const pad = 8;
-    const gap = 8;
-
-    let top = triggerRect.top - tipRect.height - gap;
-    if (top < pad) {
-      top = triggerRect.bottom + gap;
-    }
-    top = clamp(top, pad, Math.max(pad, vh - tipRect.height - pad), pad);
-
-    let left = triggerRect.left + triggerRect.width / 2 - tipRect.width / 2;
-    left = clamp(left, pad, Math.max(pad, vw - tipRect.width - pad), pad);
-
-    popover.style.left = `${Math.round(left)}px`;
-    popover.style.top = `${Math.round(top)}px`;
-    popover.style.visibility = 'visible';
-  }
-
-  function showPopover(trigger) {
-    activeTrigger = trigger;
-    positionPopover(trigger);
-  }
-
-  function hidePopover() {
-    activeTrigger = null;
-    popover.hidden = true;
-    popover.textContent = '';
-  }
-
-  document.addEventListener('mouseover', (event) => {
-    const trigger = event.target?.closest?.('.help-tip[data-tip]');
-    if (trigger && trigger !== activeTrigger) {
-      showPopover(trigger);
-    }
-  });
-
-  document.addEventListener('mouseout', (event) => {
-    if (!activeTrigger) return;
-    const fromTrigger = event.target?.closest?.('.help-tip[data-tip]');
-    if (!fromTrigger || fromTrigger !== activeTrigger) return;
-    const toTrigger = event.relatedTarget?.closest?.('.help-tip[data-tip]');
-    if (toTrigger === activeTrigger) return;
-    if (document.activeElement !== activeTrigger) {
-      hidePopover();
-    }
-  });
-
-  document.addEventListener('focusin', (event) => {
-    const trigger = event.target?.closest?.('.help-tip[data-tip]');
-    if (trigger) {
-      showPopover(trigger);
-    }
-  });
-
-  document.addEventListener('focusout', (event) => {
-    if (!activeTrigger) return;
-    const fromTrigger = event.target?.closest?.('.help-tip[data-tip]');
-    if (fromTrigger === activeTrigger) {
-      hidePopover();
-    }
-  });
-
-  document.addEventListener('click', (event) => {
-    const trigger = event.target?.closest?.('.help-tip[data-tip]');
-    if (trigger) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (activeTrigger === trigger && !popover.hidden) {
-        hidePopover();
-      } else {
-        showPopover(trigger);
+function initSidePanelFirstRunGate() {
+  renderEmbeddedDisclaimer(els.guideDisclaimerSlot);
+  firstRunGate = createFirstRunGate({
+    guideModal: els.guideModal,
+    guideBody: els.guideModalBody,
+    guideModalFoot: els.guideModalFoot,
+    guideTriggerBtn: els.btnOpenGuide,
+    currentSurface: 'sidepanel',
+    onAcceptDisclaimer: async () => {
+      const res = await sendToBackground(MSG.UPDATE_ONBOARDING, { disclaimerAccepted: true });
+      if (res.ok && res.data?.onboarding) {
+        state.onboarding = res.data.onboarding;
       }
-      return;
-    }
-    if (activeTrigger) {
-      hidePopover();
-    }
-  });
-
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && activeTrigger) {
-      hidePopover();
-    }
-  });
-
-  window.addEventListener(
-    'scroll',
-    () => {
-      if (activeTrigger && !popover.hidden) {
-        positionPopover(activeTrigger);
-      }
+      return res;
     },
-    true
-  );
-
-  window.addEventListener('resize', () => {
-    if (activeTrigger && !popover.hidden) {
-      positionPopover(activeTrigger);
+    onCompleteGuide: async () => {
+      const res = await sendToBackground(MSG.UPDATE_ONBOARDING, { guideViewed: true });
+      if (res.ok) {
+        if (res.data?.onboarding) {
+          state.onboarding = res.data.onboarding;
+        }
+        showToast('已完成免责声明与使用说明确认，欢迎正式使用', 'ok');
+      }
+      return res;
     }
   });
 }
 
 async function init() {
+  const themeState = initTheme((resolved, pref) => {
+    state.themePref = pref;
+    updateThemeButtonTooltip(resolved);
+    if (state.activeTab === 'records') {
+      drawTrendChart(state.stats?.trend7Days || []);
+    }
+  });
+  state.themePref = themeState.pref;
+  updateThemeButtonTooltip(themeState.resolved);
+
   attachUiErrorLogger();
   initHelpTooltips();
+  initProfileTagInputs();
+  initSidePanelFirstRunGate();
   renderVersion();
   bindEvents();
   state.activeTabId = await queryCurrentActiveTabId();

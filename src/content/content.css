@@ -1,5 +1,6 @@
-/* Boss 智能求职助手 v1.1 - 页面轻量非遮挡角标与卡片定位样式
- * 严格限定 .bja-* 命名空间，绝不修改平台列表顺序、绝不覆盖原操作按钮
+/* Boss 智能求职助手 - 极简扁平纯色双段微标签与卡片定位样式
+ * 严格限定 .bja-* 命名空间，零毛玻璃、零渐变、零发光阴影、零蓝紫色
+ * 绝不修改平台列表顺序、绝不覆盖或隐藏原操作按钮
  */
 
 .bja-card-host {
@@ -8,96 +9,169 @@
 
 .bja-badge {
   position: absolute;
-  right: 8px;
-  bottom: 6px;
+  right: 10px;
+  bottom: 8px;
   z-index: 20;
   display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 170px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  align-items: stretch;
+  gap: 0;
+  max-width: 196px;
+  padding: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  font-family: "SimSun", "Songti SC", "NSimSun", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", serif;
   font-size: 11px;
   font-weight: 600;
   line-height: 1.45;
   letter-spacing: 0.2px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   pointer-events: none;
   user-select: none;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  border: none;
+  box-shadow: none;
   box-sizing: border-box;
 }
 
-.bja-badge--ready {
-  background: rgba(14, 116, 144, 0.94);
+.bja-badge-score {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
   color: #ffffff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  box-sizing: border-box;
 }
 
-.bja-badge--candidate {
-  background: rgba(13, 148, 136, 0.92);
+.bja-badge-state {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
   color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-sizing: border-box;
 }
 
-.bja-badge--sending {
-  background: rgba(2, 132, 199, 0.94);
-  color: #ffffff;
+.bja-badge--no-score .bja-badge-state,
+.bja-badge-state:only-child {
+  padding: 2px 8px;
 }
 
-.bja-badge--sent {
-  background: rgba(21, 128, 61, 0.94);
-  color: #ffffff;
+/* 可发送：纯色暖赤陶双段 */
+.bja-badge--ready,
+.bja-badge--ready .bja-badge-state {
+  background: #d97736;
+}
+.bja-badge--ready .bja-badge-score {
+  background: #a84b18;
 }
 
-.bja-badge--replied {
-  background: rgba(3, 105, 161, 0.94);
-  color: #ffffff;
+/* 候选：暖琥珀金双段 */
+.bja-badge--candidate,
+.bja-badge--candidate .bja-badge-state {
+  background: #ca8a04;
+}
+.bja-badge--candidate .bja-badge-score {
+  background: #854d0e;
 }
 
-.bja-badge--interview {
-  background: rgba(67, 56, 202, 0.94);
-  color: #ffffff;
+/* 发送中：暖古铜双段 */
+.bja-badge--sending,
+.bja-badge--sending .bja-badge-state {
+  background: #b46927;
+}
+.bja-badge--sending .bja-badge-score {
+  background: #7c4416;
 }
 
+/* 已发送：暖橄榄绿双段 */
+.bja-badge--sent,
+.bja-badge--sent .bja-badge-state {
+  background: #4d7c3f;
+}
+.bja-badge--sent .bja-badge-score {
+  background: #345729;
+}
+
+/* 已回复：焦糖褐双段 */
+.bja-badge--replied,
+.bja-badge--replied .bja-badge-state {
+  background: #9a6324;
+}
+.bja-badge--replied .bja-badge-score {
+  background: #6e4415;
+}
+
+/* 约面试：深苔绿双段（无蓝紫） */
+.bja-badge--interview,
+.bja-badge--interview .bja-badge-state {
+  background: #3f7036;
+}
+.bja-badge--interview .bja-badge-score {
+  background: #294d22;
+}
+
+/* 待确认：暖姜黄双段 */
+.bja-badge--needs_confirm,
+.bja-badge--needs_confirm .bja-badge-state {
+  background: #c47a14;
+}
+.bja-badge--needs_confirm .bja-badge-score {
+  background: #8a520a;
+}
+
+/* 结果未知：深赤橘警示双段 */
+.bja-badge--unknown_result,
+.bja-badge--unknown_result .bja-badge-state {
+  background: #d4501a;
+}
+.bja-badge--unknown_result .bja-badge-score {
+  background: #91330e;
+}
+
+/* 发送失败 / 解析失败：砖红双段 */
+.bja-badge--failed,
+.bja-badge--failed .bja-badge-state,
+.bja-badge--parse_failed,
+.bja-badge--parse_failed .bja-badge-state {
+  background: #c23b2b;
+}
+.bja-badge--failed .bja-badge-score,
+.bja-badge--parse_failed .bja-badge-score {
+  background: #8f261b;
+}
+
+/* 已跳过 / 已排除 / 不合适：暖褐灰双段 */
 .bja-badge--skipped,
+.bja-badge--skipped .bja-badge-state,
 .bja-badge--excluded,
-.bja-badge--rejected {
-  background: rgba(100, 116, 139, 0.9);
-  color: #ffffff;
+.bja-badge--excluded .bja-badge-state,
+.bja-badge--rejected,
+.bja-badge--rejected .bja-badge-state {
+  background: #85776b;
+}
+.bja-badge--skipped .bja-badge-score,
+.bja-badge--excluded .bja-badge-score,
+.bja-badge--rejected .bja-badge-score {
+  background: #665a50;
 }
 
-.bja-badge--parse_failed {
-  background: rgba(153, 27, 27, 0.92);
-  color: #ffffff;
-}
-
+/* 已沟通 / 外部已处理：深可可灰双段 */
 .bja-badge--already_communicated,
-.bja-badge--external_processed {
-  background: rgba(71, 85, 105, 0.92);
-  color: #ffffff;
+.bja-badge--already_communicated .bja-badge-state,
+.bja-badge--external_processed,
+.bja-badge--external_processed .bja-badge-state {
+  background: #665a50;
+}
+.bja-badge--already_communicated .bja-badge-score,
+.bja-badge--external_processed .bja-badge-score {
+  background: #4a4038;
 }
 
-.bja-badge--needs_confirm {
-  background: rgba(180, 83, 9, 0.94);
-  color: #ffffff;
-}
-
-.bja-badge--unknown_result {
-  background: rgba(194, 65, 12, 0.95);
-  color: #ffffff;
-}
-
-.bja-badge--failed {
-  background: rgba(185, 28, 28, 0.95);
-  color: #ffffff;
-}
-
+/* 卡片定位：干净克制暖赤陶实线边框，无发光阴影、无脉冲动画 */
 .bja-highlight-pulse {
-  outline: 2px solid #00bebd !important;
+  outline: 2px solid #b8561e !important;
   outline-offset: 2px !important;
-  box-shadow: 0 0 0 4px rgba(0, 190, 189, 0.28) !important;
-  transition: box-shadow 0.25s ease, outline-color 0.25s ease;
+  box-shadow: none !important;
 }

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "BOSS直聘智能筛选助手",
+  "name": "点击沟通Bot",
   "version": "1.1.0",
-  "description": "纯本地、零AI的BOSS直聘职位筛选、可解释评分、受监督自动打招呼与回复率统计助手",
+  "description": "纯本地运行的BOSS直聘职位筛选、可解释评分、受监督自动打招呼与回复率统计助手",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -26,7 +26,7 @@
   },
   "action": {
     "default_popup": "src/popup/popup.html",
-    "default_title": "BOSS直聘智能筛选助手",
+    "default_title": "点击沟通Bot",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
