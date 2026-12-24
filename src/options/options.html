@@ -110,6 +110,19 @@
             <ul class="conflict-list" id="opt-conflict-list"></ul>
           </section>
 
+          <!-- 非阻断配置风险提醒区（不阻断保存，提醒易误杀或门槛过严风险） -->
+          <section class="warning-banner" id="opt-warning-banner" role="status" hidden>
+            <div class="warning-head">
+              <svg class="opt-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="8" x2="12" y2="12"></line>
+                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+              </svg>
+              <strong class="warning-title">配置优化提醒（不影响保存，建议核对以免误杀或门槛过严）：</strong>
+            </div>
+            <ul class="warning-list" id="opt-warning-list"></ul>
+          </section>
+
           <!-- 1. 5 维权重与阈值 -->
           <section class="opt-card" id="sec-weights">
             <div class="sec-head">
@@ -315,21 +328,21 @@
                 <div class="field">
                   <div class="label-with-tip">
                     <label class="field-label" for="exc-desc">排除职责/描述词</label>
-                    <button type="button" class="help-tip" data-tip="岗位标签或 JD 正文出现指定雷区词时直接排除。例如：填「大小周, 驻场, 接受长期出差」，JD 中提到「实行大小周」即刻过滤。" aria-label="排除职责描述词说明">?</button>
+                    <button type="button" class="help-tip" data-tip="岗位标签或 JD 正文出现指定雷区词时直接排除。排除项一票否决，请避免填写「量化」「GPU」「模型」等常见泛词以免误杀高匹配岗位。例如：填「大小周, 驻场, 接受长期出差」，JD 中提到「实行大小周」即刻过滤。" aria-label="排除职责描述词说明">?</button>
                   </div>
                   <input type="text" class="input" id="exc-desc" placeholder="例如：大小周, 驻场, 接受出差半年">
                 </div>
                 <div class="field">
                   <div class="label-with-tip">
                     <label class="field-label" for="exc-cities">排除城市</label>
-                    <button type="button" class="help-tip" data-tip="明确不考虑的工作城市列表（逗号分隔），不可与求职条件中的期望城市重叠。例如：填「东莞, 惠州」，命中该城市的岗位全部排除。" aria-label="排除城市说明">?</button>
+                    <button type="button" class="help-tip" data-tip="明确不考虑的工作城市列表（逗号分隔），不可与求职条件中的期望城市重叠；支持具体城市名（如 乌鲁木齐、兰州、沈阳）及常用省份/大区（如 新疆、东北、海外）自动展开。例如：填「新疆, 东北, 东莞」，命中对应城市或区域内城市的岗位全部排除。" aria-label="排除城市说明">?</button>
                   </div>
-                  <input type="text" class="input" id="exc-cities" placeholder="例如：某不考虑城市">
+                  <input type="text" class="input" id="exc-cities" placeholder="例如：新疆, 东北, 东莞">
                 </div>
                 <div class="field">
                   <div class="label-with-tip">
                     <label class="field-label" for="exc-work-modes">排除工作方式</label>
-                    <button type="button" class="help-tip" data-tip="排除不希望投递的雇佣或办公类型，可选 兼职 / 实习 / 外包 / 远程。例如：社招全职求职保持默认「兼职, 实习, 外包」；找实习生时请删掉「实习」。" aria-label="排除工作方式说明">?</button>
+                    <button type="button" class="help-tip" data-tip="排除不希望投递的雇佣或办公类型，支持 兼职 / 实习 / 外包（含劳务派遣）/ 远程。例如：社招全职求职保持默认「兼职, 实习, 外包」；找实习生时请删掉「实习」。" aria-label="排除工作方式说明">?</button>
                   </div>
                   <input type="text" class="input" id="exc-work-modes" placeholder="默认：兼职, 实习, 外包">
                 </div>
@@ -342,7 +355,7 @@
             <div class="sec-head">
               <div>
                 <h2 class="sec-title">3. 自定义规则词典别名</h2>
-                <p class="sec-desc">扩展本地静态词典，每行一条，格式为 <code>标准词=别名1,别名2</code>。</p>
+                <p class="sec-desc">扩展本地静态词典，每行一条，格式为 <code>标准词=别名1,别名2</code>（若误粘在同一行，保存时也会自动按 <code>=</code> 拆分规整）。</p>
               </div>
             </div>
 

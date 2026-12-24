@@ -83,6 +83,102 @@ export function parseKeywordList(input) {
   return out;
 }
 
+/**
+ * 容错解析自定义别名文本：
+ * - 支持标准多行（每行 `标准词=别名1,别名2`）
+ * - 支持同一行误粘多组（如 `大模型=LLM,GPT,Agent=智能体,Multi-Agent`）及分号/冒号分隔
+ */
+export function parseAliasText(text = '') {
+  if (!text || typeof text !== 'string') return {};
+  const map = {};
+  const canonicalKeyByLower = new Map();
+
+  const ensureCanonical = (rawCanonical) => {
+    const cleanCanonical = cleanText(rawCanonical);
+    if (!cleanCanonical) return '';
+    const lower = cleanCanonical.toLowerCase();
+    if (canonicalKeyByLower.has(lower)) {
+      return canonicalKeyByLower.get(lower);
+    }
+    canonicalKeyByLower.set(lower, cleanCanonical);
+    map[cleanCanonical] = [];
+    return cleanCanonical;
+  };
+
+  const pushAlias = (canonical, rawAlias) => {
+    if (!canonical) return;
+    const alias = cleanText(rawAlias);
+    if (!alias) return;
+    if (alias.toLowerCase() === canonical.toLowerCase()) return;
+    const list = map[canonical];
+    if (!list.some((item) => item.toLowerCase() === alias.toLowerCase())) {
+      list.push(alias);
+    }
+  };
+
+  const segments = String(text).split(/(?:\r?\n|[;；])+/);
+  for (const seg of segments) {
+    const cleanedSeg = cleanText(seg);
+    if (!cleanedSeg) continue;
+    let currentCanonical = '';
+    const tokens = cleanedSeg.split(/[,，、|]+/);
+    for (const rawToken of tokens) {
+      const token = cleanText(rawToken);
+      if (!token) continue;
+      const sepIdx = token.search(/[=:：]/);
+      if (sepIdx !== -1) {
+        const left = cleanText(token.slice(0, sepIdx));
+        const right = cleanText(token.slice(sepIdx + 1));
+        if (left) {
+          currentCanonical = ensureCanonical(left);
+          if (right) pushAlias(currentCanonical, right);
+        } else if (right && currentCanonical) {
+          pushAlias(currentCanonical, right);
+        }
+      } else if (currentCanonical) {
+        pushAlias(currentCanonical, token);
+      }
+    }
+  }
+
+  const out = {};
+  for (const [k, list] of Object.entries(map)) {
+    if (list.length > 0) out[k] = list;
+  }
+  return out;
+}
+
+/**
+ * 自愈修复历史存储中被错误拆分的别名映射（如某 key 数组内混有 `Agent=智能体` 且后跟 `Multi-Agent`）
+ */
+export function repairAliasMap(rawMap = {}) {
+  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return {};
+  const lines = [];
+  for (const [rawKey, rawVal] of Object.entries(rawMap)) {
+    const key = cleanText(rawKey);
+    if (!key) continue;
+    let valPart = '';
+    if (Array.isArray(rawVal)) {
+      valPart = rawVal
+        .map((item) => cleanText(item))
+        .filter(Boolean)
+        .join(',');
+    } else if (typeof rawVal === 'string') {
+      valPart = cleanText(rawVal);
+    }
+    if (!valPart) {
+      if (/[=:：]/.test(key)) lines.push(key);
+      continue;
+    }
+    if (/[=:：]/.test(key)) {
+      lines.push(`${key},${valPart}`);
+    } else {
+      lines.push(`${key}=${valPart}`);
+    }
+  }
+  return parseAliasText(lines.join('\n'));
+}
+
 /** 数值钳位，非有限数值回退到 fallback */
 export function clamp(value, min, max, fallback = min) {
   if (value === null || value === undefined || value === '') return fallback;
@@ -144,9 +240,13 @@ export function formatFilenameTimestamp(ts = Date.now()) {
   return `${formatLocalDate(d)}_${pad2(d.getHours())}-${pad2(d.getMinutes())}-${pad2(d.getSeconds())}`;
 }
 
+const MAX_DATA_URL_JSON_LENGTH = 1_500_000;
+
 /**
  * 统一导出 JSON 文件到浏览器下载目录下的固定子文件夹（默认 Downloads/boss-job-assistant-logs/）
- * 优先使用 chrome.downloads.download 实现子目录归档与自动防重名；不可用时降级为 <a download>
+ * 优先使用 chrome.downloads.download 实现子目录归档与自动防重名：
+ * - 体积 <= 1.5MB 时优先使用 data: URL，避免部分 Chromium / 下载扩展将 blob: 文件名改写为 UUID
+ * - 超大文件或降级 <a download> 时使用 blob: URL
  */
 export async function downloadJsonFile({
   data,
@@ -166,42 +266,62 @@ export async function downloadJsonFile({
   const relativePath = safeFolder ? `${safeFolder}/${baseName}` : baseName;
 
   const jsonText = JSON.stringify(data, null, 2);
-  const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
 
   const api =
     downloadsApi ||
     (typeof chrome !== 'undefined' && chrome.downloads?.download ? chrome.downloads : null);
 
   if (api && typeof api.download === 'function') {
+    const useDataUrl = jsonText.length <= MAX_DATA_URL_JSON_LENGTH;
+    let downloadUrl = '';
+    let blobUrl = '';
+    if (useDataUrl) {
+      downloadUrl = `data:application/json;charset=utf-8,${encodeURIComponent(jsonText)}`;
+    } else {
+      const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+      blobUrl = URL.createObjectURL(blob);
+      downloadUrl = blobUrl;
+    }
+
     try {
       await api.download({
-        url,
+        url: downloadUrl,
         filename: relativePath,
         saveAs: false,
         conflictAction: 'uniquify'
       });
-      const revokeTimer = setTimeout(() => {
+      if (blobUrl) {
+        const revokeTimer = setTimeout(() => {
+          try {
+            URL.revokeObjectURL(blobUrl);
+          } catch {
+            // 忽略释放错误
+          }
+        }, 10000);
+        revokeTimer?.unref?.();
+      }
+      return { usedDownloadsApi: true, filename: relativePath, baseName };
+    } catch {
+      if (blobUrl) {
         try {
-          URL.revokeObjectURL(url);
+          URL.revokeObjectURL(blobUrl);
         } catch {
           // 忽略释放错误
         }
-      }, 10000);
-      revokeTimer?.unref?.();
-      return { usedDownloadsApi: true, filename: relativePath, baseName };
-    } catch {
+      }
       // downloads API 失败时安全降级为 <a download>
     }
   }
 
+  const fallbackBlob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+  const fallbackUrl = URL.createObjectURL(fallbackBlob);
   const a = document.createElement('a');
-  a.href = url;
+  a.href = fallbackUrl;
   a.download = baseName;
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(fallbackUrl), 1000);
   return { usedDownloadsApi: false, filename: baseName, baseName };
 }
 

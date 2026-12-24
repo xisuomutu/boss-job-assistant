@@ -38,6 +38,15 @@ const ACTIVE_EXEC_STATUSES = new Set([
   EXEC_STATUS.SCROLLING
 ]);
 
+/** 属于页面安全风控/登录失效/平台上限类的强阻断门禁（命中时进入 BLOCKED 态） */
+const BLOCKING_GATE_KINDS = new Set([
+  'risk_control',
+  'communication_limit',
+  'login_required',
+  'resume_prompt',
+  'unknown_modal'
+]);
+
 function isAbortError(err) {
   return err?.name === 'AbortError';
 }
@@ -502,6 +511,23 @@ export class AutoExecutor {
       return { ok: false, error: page.reason || '当前页面不支持职位扫描' };
     }
 
+    if (page.pageType === PAGE_TYPES.CHAT) {
+      const chatError =
+        '当前位于 BOSS 聊天页（仅支持只读检测回复率），请先切换到 BOSS 职位列表页（/web/geek/jobs）后再扫描职位';
+      this.evaluatedJobsMap.clear();
+      this.cardElementsMap.clear();
+      this.badgeOverlay?.clearAll();
+      await this._log({
+        level: 'info',
+        event: 'scan_chat_page_hint',
+        status: this.status,
+        reason: '当前位于 BOSS 聊天页（仅支持只读检测 HR 回复率），请切换到 BOSS 职位列表页后再扫描职位',
+        detail: this._safeDiagnostics()
+      });
+      this._emitUpdate();
+      return { ok: false, error: chatError, data: this.getSnapshot() };
+    }
+
     const prevStatus = this.status;
     if (!this.isActive()) {
       this.status = EXEC_STATUS.SCANNING;
@@ -672,13 +698,16 @@ export class AutoExecutor {
 
     const page = this.adapter.detectPage();
     if (!page.supported || page.pageType === PAGE_TYPES.CHAT || page.pageType === PAGE_TYPES.LOGIN) {
+      const isChat = page.pageType === PAGE_TYPES.CHAT;
       return {
         ok: false,
         kind: 'unsupported_page',
-        title: '当前页面不支持自动打招呼',
-        what: page.reason || '请切换到 BOSS 直聘职位搜索/推荐列表页或职位详情页',
+        title: isChat ? '当前位于 BOSS 聊天页，不支持自动打招呼' : '当前页面不支持自动打招呼',
+        what: isChat
+          ? '当前位于 BOSS 聊天页（仅支持只读检测回复率），请先切换到 BOSS 职位列表页后再开始自动打招呼'
+          : page.reason || '请切换到 BOSS 直聘职位搜索/推荐列表页或职位详情页',
         sentStatus: '尚未启动，未发送任何消息',
-        nextStep: '打开 BOSS 直聘职位列表页（zhipin.com/web/geek/job）后再启动'
+        nextStep: '打开 BOSS 直聘职位列表页（zhipin.com/web/geek/jobs）后再启动'
       };
     }
 
@@ -735,9 +764,22 @@ export class AutoExecutor {
     const gate = this._validatePreFlightGates();
     if (!gate.ok) {
       this.blocker = buildBlockerPayload({ ...gate, now: this.nowFn() });
-      this.status = gate.kind === 'daily_limit_reached' ? EXEC_STATUS.COMPLETED : EXEC_STATUS.BLOCKED;
+      if (gate.kind === 'daily_limit_reached') {
+        this.status = EXEC_STATUS.COMPLETED;
+      } else if (BLOCKING_GATE_KINDS.has(gate.kind)) {
+        this.status = EXEC_STATUS.BLOCKED;
+      } else {
+        this.status = EXEC_STATUS.IDLE;
+      }
+      await this._log({
+        level: 'warn',
+        event: 'start_rejected',
+        status: this.status,
+        reason: gate.what,
+        detail: this._safeDiagnostics({ gateKind: gate.kind || 'unknown' })
+      });
       this._emitUpdate();
-      return { ok: false, error: gate.what };
+      return { ok: false, error: gate.what, data: this.getSnapshot() };
     }
 
     const sessionId = generateId('sess');
@@ -755,9 +797,16 @@ export class AutoExecutor {
         nextStep: '请确认没有其他 BOSS 标签页正在运行，且侧边栏与总开关均已开启',
         now: this.nowFn()
       });
-      this.status = EXEC_STATUS.BLOCKED;
+      this.status = EXEC_STATUS.IDLE;
+      await this._log({
+        level: 'warn',
+        event: 'start_rejected',
+        status: this.status,
+        reason,
+        detail: this._safeDiagnostics({ gateKind: 'session_lock_failed' })
+      });
       this._emitUpdate();
-      return { ok: false, error: reason };
+      return { ok: false, error: reason, data: this.getSnapshot() };
     }
 
     // 重置本会话运行态
@@ -797,9 +846,22 @@ export class AutoExecutor {
     const gate = this._validatePreFlightGates();
     if (!gate.ok) {
       this.blocker = buildBlockerPayload({ ...gate, now: this.nowFn() });
-      this.status = gate.kind === 'daily_limit_reached' ? EXEC_STATUS.COMPLETED : EXEC_STATUS.BLOCKED;
+      if (gate.kind === 'daily_limit_reached') {
+        this.status = EXEC_STATUS.COMPLETED;
+      } else if (BLOCKING_GATE_KINDS.has(gate.kind)) {
+        this.status = EXEC_STATUS.BLOCKED;
+      } else {
+        this.status = EXEC_STATUS.PAUSED;
+      }
+      await this._log({
+        level: 'warn',
+        event: 'resume_rejected',
+        status: this.status,
+        reason: gate.what,
+        detail: this._safeDiagnostics({ gateKind: gate.kind || 'unknown' })
+      });
       this._emitUpdate();
-      return { ok: false, error: gate.what };
+      return { ok: false, error: gate.what, data: this.getSnapshot() };
     }
 
     const sessionId = this.sessionId || generateId('sess');
@@ -817,9 +879,16 @@ export class AutoExecutor {
         nextStep: '请检查总开关、侧边栏与其他标签页状态后重试',
         now: this.nowFn()
       });
-      this.status = EXEC_STATUS.BLOCKED;
+      this.status = EXEC_STATUS.PAUSED;
+      await this._log({
+        level: 'warn',
+        event: 'resume_rejected',
+        status: this.status,
+        reason,
+        detail: this._safeDiagnostics({ gateKind: 'session_lock_failed' })
+      });
       this._emitUpdate();
-      return { ok: false, error: reason };
+      return { ok: false, error: reason, data: this.getSnapshot() };
     }
 
     this.sessionId = sessionId;

@@ -105,6 +105,36 @@ const REPLIED_GROUP_STATUSES = new Set([
   JOB_STATUS.INTERVIEW
 ]);
 
+const WARN_ONLY_BLOCKER_KINDS = new Set([
+  'config_conflict',
+  'daily_limit',
+  'daily_limit_reached',
+  'unsupported_page',
+  'onboarding_incomplete',
+  'master_disabled',
+  'profile_unconfirmed',
+  'rule_conflict',
+  'sidepanel_closed',
+  'tab_hidden',
+  'session_lock_failed',
+  'start_rejected'
+]);
+
+const LOG_EVENT_LABELS = Object.freeze({
+  start_rejected: '启动前校验未通过',
+  resume_rejected: '恢复前校验未通过',
+  scan_chat_page_hint: '聊天页扫描提示',
+  scan_empty_result: '扫描结果为空',
+  scan_completed: '页面扫描完成',
+  greet_sent: '打招呼成功',
+  greet_unknown_result: '打招呼结果未知',
+  session_started: '开始自动执行',
+  session_completed: '自动执行完成',
+  session_stopped: '已停止执行',
+  emergency_stop: '紧急停止',
+  chat_replies_synced: '聊天页回复同步'
+});
+
 const ANOMALY_GROUP_STATUSES = new Set([
   JOB_STATUS.UNKNOWN_RESULT,
   JOB_STATUS.FAILED,
@@ -506,7 +536,7 @@ function renderBlockerBanner() {
     return;
   }
 
-  const isWarnOnly = activeBlocker.kind === 'config_conflict' || activeBlocker.kind === 'daily_limit';
+  const isWarnOnly = WARN_ONLY_BLOCKER_KINDS.has(activeBlocker.kind);
   els.blockerBanner.hidden = false;
   els.blockerBanner.classList.toggle('is-warn', isWarnOnly);
   els.blockerTitle.textContent = activeBlocker.title || '执行已阻断暂停';
@@ -1465,7 +1495,9 @@ function renderLogsList() {
 
   if (query) {
     filtered = filtered.filter((l) => {
-      const hay = `${l.event || ''} ${l.title || ''} ${l.company || ''} ${l.reason || ''} ${l.status || ''}`.toLowerCase();
+      const eventLabel = LOG_EVENT_LABELS[l.event] || '';
+      const statusLabel = JOB_STATUS_LABELS[l.status] || EXEC_STATUS_LABELS[l.status] || '';
+      const hay = `${l.event || ''} ${eventLabel} ${l.title || ''} ${l.company || ''} ${l.reason || ''} ${l.status || ''} ${statusLabel}`.toLowerCase();
       return hay.includes(query);
     });
   }
@@ -1488,13 +1520,20 @@ function renderLogsList() {
       const timeStr = log.timestamp ? formatLocalDateTime(log.timestamp) : '';
       const shortSess = log.sessionId ? ` · 会话:${String(log.sessionId).slice(-6)}` : '';
       const jobInfo = [log.title, log.company].filter(Boolean).join(' @ ');
+      const statusLabel = log.status
+        ? JOB_STATUS_LABELS[log.status] || EXEC_STATUS_LABELS[log.status] || log.status
+        : '';
       const extraMeta = [
         jobInfo,
         typeof log.score === 'number' ? `${log.score}分` : '',
-        log.status ? JOB_STATUS_LABELS[log.status] || log.status : ''
+        statusLabel
       ]
         .filter(Boolean)
         .join(' | ');
+      const rawEvent = log.event || 'event';
+      const eventDisplay = LOG_EVENT_LABELS[rawEvent]
+        ? `${LOG_EVENT_LABELS[rawEvent]} (${rawEvent})`
+        : rawEvent;
 
       let detailHtml = '';
       if (log.detail !== null && log.detail !== undefined) {
@@ -1523,7 +1562,7 @@ function renderLogsList() {
             <span>${escapeHtml(timeStr)}${escapeHtml(shortSess)}</span>
             <span class="log-level-pill ${pillCls}">${escapeHtml(level.toUpperCase())}</span>
           </div>
-          <div class="log-event">${escapeHtml(log.event || 'event')}${extraMeta ? ` · ${escapeHtml(extraMeta)}` : ''}</div>
+          <div class="log-event">${escapeHtml(eventDisplay)}${extraMeta ? ` · ${escapeHtml(extraMeta)}` : ''}</div>
           ${log.reason ? `<div class="log-msg">${escapeHtml(log.reason)}</div>` : ''}
           ${detailHtml}
         </article>
@@ -1815,7 +1854,34 @@ async function handleScanPage() {
   try {
     const res = await sendCommandToActiveTab(MSG.CMD_SCAN_PAGE);
     if (!res.ok) {
-      showToast(res.error || '扫描当前页失败', 'error');
+      const errMsg = res.error || '扫描当前页失败';
+      const isChatHint =
+        state.pageSnapshot.page?.pageType === PAGE_TYPES.CHAT || errMsg.includes('聊天页');
+
+      if (res.data && typeof res.data === 'object') {
+        applyExecSnapshot(res.data);
+      }
+      if (isChatHint) {
+        // 聊天页只读同步回复，不保留上一页残留的旧职位列表误导用户
+        state.lastJobsRenderSig = '';
+        state.pageSnapshot = {
+          ...state.pageSnapshot,
+          currentJob: null,
+          counts: {
+            ...state.pageSnapshot.counts,
+            scanned: 0,
+            eligible: 0,
+            skipped: 0,
+            sent: 0,
+            unknown: 0
+          },
+          jobs: []
+        };
+        renderJobResultsList(true);
+        showToast(errMsg, 'warn');
+      } else {
+        showToast(errMsg, 'error');
+      }
       return;
     }
     if (res.data) {
@@ -1830,6 +1896,7 @@ async function handleScanPage() {
 async function executeStartNow() {
   els.startConfirmBox.hidden = true;
   clearManualBlocker();
+  state.dismissedBlockerTs = null;
 
   if (!state.profile.confirmed) {
     setManualBlocker({
@@ -1856,13 +1923,35 @@ async function executeStartNow() {
 
   const res = await sendCommandToActiveTab(MSG.CMD_START_EXEC);
   if (!res.ok) {
+    if (res.data && typeof res.data === 'object') {
+      applyExecSnapshot(res.data);
+    } else {
+      await refreshActiveTabStatus();
+    }
+
+    // 优先保留执行器下发的精准阻断详情（避免用笼统文案覆盖聊天页/风控/上限等精确提示）
+    const preciseBlocker = state.pageSnapshot.blocker;
+    if (preciseBlocker && (preciseBlocker.what || preciseBlocker.message)) {
+      state.dismissedBlockerTs = null;
+      renderBlockerBanner();
+      renderExecControls();
+      showToast(res.error || preciseBlocker.title || '自动执行未启动', 'warn');
+      return;
+    }
+
+    const errMsg = res.error || '当前页面不满足自动执行条件';
+    const isChatPage =
+      state.pageSnapshot.page?.pageType === PAGE_TYPES.CHAT || errMsg.includes('聊天页');
     setManualBlocker({
-      kind: 'start_rejected',
-      title: '自动执行未启动',
-      what: res.error || '当前页面不满足自动执行条件',
+      kind: isChatPage ? 'unsupported_page' : 'start_rejected',
+      title: isChatPage ? '当前位于聊天页，无法自动打招呼' : '自动执行未启动',
+      what: errMsg,
       sentStatus: '未向任何岗位发送消息',
-      nextStep: '请确认已打开已登录的 BOSS 直聘职位列表页，并开启自动总开关后重试。'
+      nextStep: isChatPage
+        ? '聊天页仅支持只读检测回复率，请切换到 BOSS 直聘职位列表页（/web/geek/jobs）后再点击「开始执行」。'
+        : '请确认已打开已登录的 BOSS 直聘职位列表页，并开启自动总开关后重试。'
     });
+    renderExecControls();
     return;
   }
   if (res.data) {
@@ -1898,9 +1987,13 @@ async function handlePauseOrResume() {
 
   if (isPaused) {
     clearManualBlocker();
+    state.dismissedBlockerTs = null;
   }
   const res = await sendCommandToActiveTab(cmd);
   if (!res.ok) {
+    if (res.data && typeof res.data === 'object') {
+      applyExecSnapshot(res.data);
+    }
     showToast(res.error || (isPaused ? '恢复执行失败' : '暂停执行失败'), 'error');
     return;
   }

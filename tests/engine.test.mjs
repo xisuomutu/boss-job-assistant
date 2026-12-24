@@ -43,7 +43,9 @@ import {
   formatLocalDate,
   isAllowedBossHost,
   matchTermWithBoundary,
-  pickRandomIntervalSec
+  parseAliasText,
+  pickRandomIntervalSec,
+  repairAliasMap
 } from '../src/shared/utils.js';
 
 import {
@@ -3551,4 +3553,353 @@ test('54. readRightDetail 剥离 JD 内嵌 <style> 代码 & UPSERT_RECORD 精简
   assert.equal('description' in saved, false, '绝不允许将大段 JD 描述写入台账');
   assert.equal('tags' in saved, false, '绝不允许将原始 tags 数组写入台账');
   assert.equal('cardIndex' in saved, false, '绝不允许将 cardIndex 写入台账');
+});
+
+// ================== 14. 真实日志缺陷修复专项回归测试（#55 ~ #59） ==================
+
+test('55. 自定义别名容错解析（parseAliasText）与旧脏数据自愈（repairAliasMap / storage.importAll）', async () => {
+  // A. 真实日志 3 组同行误粘案例
+  const posMap = parseAliasText(
+    '大模型应用=Agent开发,智能体开发,后端开发工程师=Python后端,大模型后端'
+  );
+  assert.deepEqual(posMap, {
+    大模型应用: ['Agent开发', '智能体开发'],
+    后端开发工程师: ['Python后端', '大模型后端']
+  });
+
+  const skillMap = parseAliasText(
+    '大模型=LLM,GPT,Agent=智能体,Multi-Agent,RAG=检索增强生成,知识库,AI应用=Copilot,Workflow,MCP'
+  );
+  assert.deepEqual(skillMap, {
+    大模型: ['LLM', 'GPT'],
+    Agent: ['智能体', 'Multi-Agent'],
+    RAG: ['检索增强生成', '知识库'],
+    AI应用: ['Copilot', 'Workflow', 'MCP']
+  });
+
+  const cityMap = parseAliasText('广州=广佛,大湾区,上海=魔都,深圳=鹏城');
+  assert.deepEqual(cityMap, {
+    广州: ['广佛', '大湾区'],
+    上海: ['魔都'],
+    深圳: ['鹏城']
+  });
+
+  // B. 分号 ; / ； 与标准多行写法混合容错
+  const semiMap = parseAliasText(
+    'AI算法工程师=大模型算法,LLM算法;测试开发=QA开发，自动化测试；\n前端开发:Web前端、H5开发'
+  );
+  assert.deepEqual(semiMap, {
+    AI算法工程师: ['大模型算法', 'LLM算法'],
+    测试开发: ['QA开发', '自动化测试'],
+    前端开发: ['Web前端', 'H5开发']
+  });
+
+  // C. repairAliasMap 修复历史坏数据 & storage.importAll 自动自愈并驱动 evaluateJob 命中
+  const dirtySkills = {
+    大模型: ['LLM', 'GPT', 'Agent=智能体', 'Multi-Agent', 'RAG=检索增强生成', '知识库']
+  };
+  const repaired = repairAliasMap(dirtySkills);
+  assert.deepEqual(repaired, {
+    大模型: ['LLM', 'GPT'],
+    Agent: ['智能体', 'Multi-Agent'],
+    RAG: ['检索增强生成', '知识库']
+  });
+
+  const storage = createStorageAdapter(createMemoryStorageArea());
+  await storage.importAll({
+    schema: 'boss-job-assistant-backup',
+    version: APP_VERSION,
+    data: {
+      rules: {
+        customAliases: {
+          positions: {
+            大模型应用: ['Agent开发', '智能体开发', '后端开发工程师=Python后端', '大模型后端']
+          },
+          skills: dirtySkills,
+          cities: { 广州: ['广佛', '大湾区', '上海=魔都', '深圳=鹏城'] }
+        }
+      },
+      records: {},
+      logs: []
+    }
+  });
+  const healedRules = await storage.getRules();
+  assert.deepEqual(healedRules.customAliases.positions['后端开发工程师'], ['Python后端', '大模型后端']);
+  assert.deepEqual(healedRules.customAliases.skills.Agent, ['智能体', 'Multi-Agent']);
+  assert.deepEqual(healedRules.customAliases.skills.RAG, ['检索增强生成', '知识库']);
+  assert.deepEqual(healedRules.customAliases.cities['深圳'], ['鹏城']);
+
+  // 自愈后的别名在 evaluateJob 中准确命中 Agent -> 智能体 与 RAG -> 检索增强生成
+  const profile = makeBaseProfile({
+    targetPositions: ['大模型应用'],
+    targetCities: [],
+    skills: ['Agent', 'RAG'],
+    experienceYears: null,
+    education: 'unlimited'
+  });
+  const targetJob = makeGoodJob({
+    title: '智能体开发工程师',
+    tags: ['智能体', '检索增强生成'],
+    description: '负责企业级智能体编排与检索增强生成系统落地研发。'
+  });
+  const evalRes = evaluateJob(targetJob, profile, healedRules, {});
+  assert.equal(evalRes.status, JOB_STATUS.READY);
+  assert.equal(evalRes.eligibleForAuto, true);
+  assert.equal(evalRes.dimensions.skills.rawScore, 100);
+  assert.ok(evalRes.dimensions.skills.matched.includes('Agent'));
+  assert.ok(evalRes.dimensions.skills.matched.includes('RAG'));
+});
+
+test('56. downloadJsonFile 常规体积改用 data: URL 防止文件名变 UUID，超大与失败安全降级', async () => {
+  const sampleDate = new Date(2026, 11, 24, 17, 45, 30);
+  const payload = { logs: [{ event: 'start_rejected', reason: '测试中文编码与文件名防UUID' }] };
+  const calls = [];
+  const fakeDownloads = {
+    async download(opts) {
+      calls.push(opts);
+      return 202;
+    }
+  };
+
+  // A. 常规 JSON (<= 1.5MB)：使用 data:application/json;charset=utf-8, 且内容 100% 可无损解码
+  const res = await downloadJsonFile({
+    data: payload,
+    subfolder: 'boss-job-assistant-logs',
+    filenamePrefix: 'boss-job-assistant-logs',
+    now: sampleDate,
+    downloadsApi: fakeDownloads
+  });
+  assert.equal(res.usedDownloadsApi, true);
+  assert.equal(
+    res.filename,
+    'boss-job-assistant-logs/boss-job-assistant-logs-2026-12-24_17-45-30.json'
+  );
+  assert.equal(calls.length, 1);
+  assert.ok(
+    calls[0].url.startsWith('data:application/json;charset=utf-8,'),
+    `常规体积应使用 data: URL 防止被改成 UUID，实际：${calls[0].url.slice(0, 40)}`
+  );
+  assert.equal(calls[0].url.startsWith('blob:'), false);
+  const decoded = JSON.parse(
+    decodeURIComponent(calls[0].url.slice('data:application/json;charset=utf-8,'.length))
+  );
+  assert.deepEqual(decoded, payload);
+
+  // B. 超大 JSON (> 1.5MB)：自动切回 blob: URL
+  const hugeCalls = [];
+  const hugeRes = await downloadJsonFile({
+    data: { huge: 'A'.repeat(1_600_000) },
+    subfolder: 'boss-job-assistant-logs',
+    filenamePrefix: 'boss-job-assistant-backup',
+    now: sampleDate,
+    downloadsApi: {
+      async download(opts) {
+        hugeCalls.push(opts);
+        return 203;
+      }
+    }
+  });
+  assert.equal(hugeRes.usedDownloadsApi, true);
+  assert.ok(hugeCalls[0].url.startsWith('blob:'), '超大体积应安全回退 blob: URL');
+
+  // C. downloadsApi 抛错时安全降级为 <a download>
+  const origDoc = globalThis.document;
+  let clickedDownloadName = '';
+  try {
+    globalThis.document = {
+      body: { appendChild() {} },
+      createElement() {
+        return {
+          href: '',
+          download: '',
+          click() {
+            clickedDownloadName = this.download;
+          },
+          remove() {}
+        };
+      }
+    };
+    const fbRes = await downloadJsonFile({
+      data: payload,
+      filenamePrefix: 'boss-job-assistant-logs',
+      now: sampleDate,
+      downloadsApi: {
+        async download() {
+          throw new Error('模拟 downloads API 失败');
+        }
+      }
+    });
+    assert.equal(fbRes.usedDownloadsApi, false);
+    assert.equal(fbRes.baseName, 'boss-job-assistant-logs-2026-12-24_17-45-30.json');
+    assert.equal(clickedDownloadName, fbRes.baseName);
+  } finally {
+    if (origDoc === undefined) delete globalThis.document;
+    else globalThis.document = origDoc;
+  }
+});
+
+test('57. executor.js 启动/恢复门禁拒绝完整落盘日志 & 非风控前置拦截保持 IDLE 不锁死 BLOCKED', async () => {
+  const job = makeGoodJob({ url: 'https://www.zhipin.com/job_detail/GATE_01.html', domJobId: 'GATE_01' });
+
+  // A. 聊天页调用 start()：返回 ok:false，status 保持 IDLE（绝不锁死 BLOCKED），写 start_rejected 日志
+  const chatHarness = await createExecutorTestHarness({ batches: [[job]] });
+  chatHarness.executor.adapter.detectPage = () => ({
+    pageType: PAGE_TYPES.CHAT,
+    loggedIn: true,
+    supported: true,
+    canAutoExec: false,
+    url: 'https://www.zhipin.com/web/geek/chat',
+    host: 'www.zhipin.com',
+    reason: '聊天页不支持自动打招呼'
+  });
+  chatHarness.executor.adapter.collectDomDiagnostics = () => ({
+    pathname: '/web/geek/chat',
+    pageType: PAGE_TYPES.CHAT
+  });
+
+  const chatStart = await chatHarness.executor.start();
+  assert.equal(chatStart.ok, false);
+  assert.ok(chatStart.error.includes('聊天页'));
+  assert.equal(chatHarness.executor.getSnapshot().status, EXEC_STATUS.IDLE, '聊天页前置拦截应保持 IDLE');
+  assert.ok(chatHarness.executor.getSnapshot().blocker?.what?.includes('聊天页'));
+  const chatLogs = await chatHarness.storage.getLogs();
+  const startRejChat = chatLogs.find((l) => l.event === 'start_rejected');
+  assert.ok(startRejChat, '必须落盘 start_rejected 日志');
+  assert.equal(startRejChat.level, 'warn');
+  assert.equal(startRejChat.detail?.gateKind, 'unsupported_page');
+  assert.equal(startRejChat.detail?.pathname, '/web/geek/chat');
+
+  // B. 获取单会话互斥锁失败时同样保持 IDLE 并落盘 start_rejected
+  const lockHarness = await createExecutorTestHarness({ batches: [[job]] });
+  await lockHarness.controller.handleMessage(
+    createMessage(MSG.ACQUIRE_SESSION_LOCK, { sessionId: 'other_tab_sess', tabId: 999 })
+  );
+  const lockStart = await lockHarness.executor.start();
+  assert.equal(lockStart.ok, false);
+  assert.equal(lockHarness.executor.getSnapshot().status, EXEC_STATUS.IDLE);
+  const lockLogs = await lockHarness.storage.getLogs();
+  const lockRej = lockLogs.find((l) => l.event === 'start_rejected');
+  assert.ok(lockRej);
+  assert.equal(lockRej.detail?.gateKind, 'session_lock_failed');
+
+  // C. 验证码等真实风控拦截调用 start() 仍保持 BLOCKED 且同样写入 start_rejected 日志
+  const riskHarness = await createExecutorTestHarness({ batches: [[job]] });
+  riskHarness.setRisk({ blocked: true, kind: 'risk_control', message: '检测到滑块安全验证' });
+  const riskStart = await riskHarness.executor.start();
+  assert.equal(riskStart.ok, false);
+  assert.equal(riskHarness.executor.getSnapshot().status, EXEC_STATUS.BLOCKED);
+  const riskLogs = await riskHarness.storage.getLogs();
+  assert.ok(riskLogs.some((l) => l.event === 'start_rejected' && l.detail?.gateKind === 'risk_control'));
+
+  // D. resume() 门禁失败写入 resume_rejected 日志（非风控保持 PAUSED）
+  const resumeHarness = await createExecutorTestHarness({ batches: [[job]] });
+  resumeHarness.executor.status = EXEC_STATUS.PAUSED;
+  resumeHarness.setDocVisible(false);
+  const resumeRes = await resumeHarness.executor.resume();
+  assert.equal(resumeRes.ok, false);
+  assert.equal(resumeHarness.executor.getSnapshot().status, EXEC_STATUS.PAUSED);
+  const resumeLogs = await resumeHarness.storage.getLogs();
+  assert.ok(
+    resumeLogs.some((l) => l.event === 'resume_rejected' && l.detail?.gateKind === 'tab_hidden'),
+    'resume 门禁失败必须落盘 resume_rejected 日志'
+  );
+});
+
+test('58. 聊天页点击「扫描当前页」拦截列表分支：不调 scanJobCards、不报 scan_empty_result、写入 scan_chat_page_hint', async () => {
+  const harness = await createExecutorTestHarness({ batches: [[]] });
+  let scanJobCardsCalled = 0;
+  harness.executor.adapter.detectPage = () => ({
+    pageType: PAGE_TYPES.CHAT,
+    loggedIn: true,
+    supported: true,
+    canAutoExec: false,
+    url: 'https://www.zhipin.com/web/geek/chat',
+    host: 'www.zhipin.com',
+    reason: ''
+  });
+  harness.executor.adapter.scanJobCards = () => {
+    scanJobCardsCalled += 1;
+    return [];
+  };
+  harness.executor.adapter.collectDomDiagnostics = () => ({
+    pathname: '/web/geek/chat',
+    pageType: PAGE_TYPES.CHAT
+  });
+
+  const scanRes = await harness.executor.scanCurrentPage();
+  assert.equal(scanRes.ok, false);
+  assert.ok(scanRes.error.includes('聊天页'));
+  assert.ok(scanRes.error.includes('职位列表页'));
+  assert.equal(scanJobCardsCalled, 0, '聊天页绝不允许调用 scanJobCards()');
+
+  const logs = await harness.storage.getLogs();
+  assert.equal(
+    logs.some((l) => l.event === 'scan_empty_result'),
+    false,
+    '聊天页绝不能产生误导性的 scan_empty_result 日志'
+  );
+  const hintLog = logs.find((l) => l.event === 'scan_chat_page_hint');
+  assert.ok(hintLog, '聊天页扫描应记录 scan_chat_page_hint 日志');
+  assert.equal(hintLog.level, 'info');
+  assert.equal(hintLog.detail?.pageType, PAGE_TYPES.CHAT);
+});
+
+test('59. 排除工作方式别名（劳务派遣）、排除省份/大区展开（新疆/东北/海外）与非阻断配置提醒 warnings', () => {
+  const profile = makeBaseProfile({
+    targetPositions: ['AI算法工程师'],
+    targetCities: [],
+    skills: ['Python', 'PyTorch', '大模型', 'RAG']
+  });
+
+  // A. exclude.workModes 填「劳务派遣」自动映射至「外包」，精准排除含「外包」与「劳务派遣」岗位
+  const dispatchRules = makeBaseRules({ exclude: { workModes: ['劳务派遣'] } });
+  const outsourceJob = makeGoodJob({
+    title: 'AI算法工程师（项目外包）',
+    description: '长期驻场外包项目，负责大模型算法落地与 RAG 系统研发，要求 Python、PyTorch。'
+  });
+  const dispatchJob = makeGoodJob({
+    title: 'AI算法工程师',
+    description: '本岗位为第三方劳务派遣形式签约，负责大模型算法研发与 Python/PyTorch 落地。'
+  });
+  assert.equal(evaluateJob(outsourceJob, profile, dispatchRules, {}).status, JOB_STATUS.EXCLUDED);
+  assert.equal(evaluateJob(dispatchJob, profile, dispatchRules, {}).status, JOB_STATUS.EXCLUDED);
+
+  // B. exclude.cities 按省份/大区自动展开（新疆 -> 乌鲁木齐、东北 -> 沈阳/长春/大连、海外 -> 新加坡）
+  const regionRules = makeBaseRules({ exclude: { cities: ['新疆', '东北', '海外'] } });
+  for (const cityRaw of ['乌鲁木齐·水磨沟区', '沈阳·浑南区', '长春', '大连·高新园区', '新加坡']) {
+    const cityJob = makeGoodJob({ cityRaw });
+    const evalCity = evaluateJob(cityJob, profile, regionRules, {});
+    assert.equal(evalCity.status, JOB_STATUS.EXCLUDED, `城市 ${cityRaw} 应被排除区域覆盖`);
+    assert.equal(evalCity.eligibleForAuto, false);
+  }
+  // 正常非排除城市成都仍可通过
+  assert.equal(evaluateJob(makeGoodJob({ cityRaw: '成都·武侯区' }), profile, regionRules, {}).status, JOB_STATUS.READY);
+
+  // validateRulesConflict 检出目标城市被排除区域覆盖的冲突
+  const regionConflict = validateRulesConflict(
+    makeBaseProfile({ targetCities: ['沈阳'] }),
+    makeBaseRules({ exclude: { cities: ['东北'] } })
+  );
+  assert.equal(regionConflict.valid, false);
+  assert.ok(regionConflict.errors.some((e) => e.includes('沈阳') && e.includes('东北')));
+
+  // C. 非阻断配置优化提醒 warnings（valid 仍为 true）
+  const warningCheck = validateRulesConflict(
+    makeBaseProfile({
+      skills: ['Python', 'PyTorch', 'LLM', 'RAG', 'Agent', 'Docker', 'vLLM'] // >= 6 项
+    }),
+    makeBaseRules({
+      thresholds: { candidateMinScore: 55, autoSendMinScore: 75, minCompleteness: 70 },
+      exclude: { descriptionKeywords: ['量化', 'GPU'] }
+    })
+  );
+  assert.equal(warningCheck.valid, true, '配置提醒应为非阻断 warnings，不得阻止保存');
+  assert.ok(
+    warningCheck.warnings.some((w) => w.includes('核心技能较多') && w.includes('75')),
+    `应提示核心技能偏多且自动沟通门槛较高，实际：${JSON.stringify(warningCheck.warnings)}`
+  );
+  assert.ok(
+    warningCheck.warnings.some((w) => w.includes('量化') && w.includes('GPU')),
+    `应提示排除职责词包含高频通用词，实际：${JSON.stringify(warningCheck.warnings)}`
+  );
 });

@@ -12,9 +12,12 @@ import {
 import {
   POSITION_ALIASES,
   SKILL_ALIASES,
+  WORK_MODE_KEYWORDS,
   buildAliasLookup,
+  expandExcludedCitiesMap,
   expandTermWithAliases,
-  normalizeCityName
+  normalizeCityName,
+  resolveWorkModeCanonical
 } from '../shared/dictionaries.js';
 import { clamp, matchTermWithBoundary, parseKeywordList } from '../shared/utils.js';
 import { checkDeduplication } from './deduplicator.js';
@@ -39,6 +42,24 @@ const COMPLETENESS_WEIGHTS = Object.freeze({
   education: 13,
   description: 35
 });
+
+/** 排除职责词中极易误杀正常目标岗位的高频通用词 */
+const RISKY_GENERIC_DESC_EXCLUDE_WORDS = Object.freeze([
+  '量化',
+  'gpu',
+  '模型',
+  '数据',
+  '算法',
+  '开发',
+  'ai',
+  'python',
+  '工程',
+  '系统',
+  '研发',
+  '产品',
+  '平台',
+  '业务'
+]);
 
 /**
  * 校验求职条件与规则配置是否存在冲突或非法数值
@@ -118,23 +139,44 @@ export function validateRulesConflict(profile = {}, rules = {}) {
   const targetCities = parseKeywordList(profile?.targetCities || []).map((c) =>
     normalizeCityName(c, customAliases.cities)
   );
-  const excludeCities = new Set(
-    parseKeywordList(rules?.exclude?.cities || []).map((c) =>
-      normalizeCityName(c, customAliases.cities)
-    )
+  const excludedCitiesMap = expandExcludedCitiesMap(
+    parseKeywordList(rules?.exclude?.cities || []),
+    customAliases.cities
   );
   for (const city of targetCities) {
-    if (city && excludeCities.has(city)) {
-      errors.push(`规则冲突：期望城市「${city}」同时存在于排除城市中`);
+    if (city && excludedCitiesMap.has(city)) {
+      const source = excludedCitiesMap.get(city);
+      errors.push(
+        source && source !== city
+          ? `规则冲突：期望城市「${city}」已被排除区域「${source}」覆盖`
+          : `规则冲突：期望城市「${city}」同时存在于排除城市中`
+      );
     }
   }
 
   const excludeModes = parseKeywordList(rules?.exclude?.workModes || []);
-  if (profile?.allowRemote && excludeModes.includes('远程')) {
+  const canonicalExcludeModes = new Set(excludeModes.map((m) => resolveWorkModeCanonical(m)));
+  if (profile?.allowRemote && canonicalExcludeModes.has('远程')) {
     warnings.push('已勾选接受远程办公，但排除工作方式中包含「远程」（排除项优先）');
   }
   if (targetPositions.length === 0) {
     warnings.push('尚未设置目标岗位关键词，岗位维度将默认按不限计分');
+  }
+
+  const profileSkills = parseKeywordList(profile?.skills || []);
+  if (profileSkills.length >= 6 && Number.isFinite(autoMin) && autoMin >= 75) {
+    warnings.push(
+      `核心技能较多（${profileSkills.length} 项）且自动沟通最低分较高（${autoMin} 分）：技能维度按命中比例计分，可能导致对口岗位难以达标，建议精简核心技能或适当下调自动沟通阈值`
+    );
+  }
+
+  const riskyDescHits = excludeDesc.filter((kw) =>
+    RISKY_GENERIC_DESC_EXCLUDE_WORDS.includes(kw.toLowerCase())
+  );
+  if (riskyDescHits.length > 0) {
+    warnings.push(
+      `排除职责词包含高频通用词「${riskyDescHits.join('、')}」：排除项为一票否决，请确认是否会误杀目标岗位`
+    );
   }
 
   return {
@@ -478,16 +520,34 @@ export function evaluateJob(rawJob, profile = {}, rules = {}, recordLookup = {})
     }
   }
 
-  const excludedCities = parseKeywordList(ex.cities || []).map((c) =>
-    normalizeCityName(c, effectiveRules.customAliases.cities)
+  const excludedCitiesMap = expandExcludedCitiesMap(
+    parseKeywordList(ex.cities || []),
+    effectiveRules.customAliases.cities
   );
-  if (job.city && excludedCities.includes(job.city)) {
-    excludeReasons.push(`命中排除城市：${job.city}`);
+  if (job.city && excludedCitiesMap.has(job.city)) {
+    const source = excludedCitiesMap.get(job.city);
+    excludeReasons.push(
+      source && source !== job.city
+        ? `命中排除城市：${job.city}（来自排除区域：${source}）`
+        : `命中排除城市：${job.city}`
+    );
   }
 
   const excludedModes = parseKeywordList(ex.workModes || []);
+  const matchedModeCanonicals = new Set();
   for (const mode of excludedModes) {
-    if (job.workModes.includes(mode)) {
+    const canonical = resolveWorkModeCanonical(mode);
+    const isKnownCanonical = Object.prototype.hasOwnProperty.call(WORK_MODE_KEYWORDS, canonical);
+    if (isKnownCanonical) {
+      if (job.workModes.includes(canonical) && !matchedModeCanonicals.has(canonical)) {
+        matchedModeCanonicals.add(canonical);
+        excludeReasons.push(
+          mode === canonical
+            ? `命中排除工作方式：${canonical}`
+            : `命中排除工作方式：${mode}（归属${canonical}）`
+        );
+      }
+    } else if (matchTermWithBoundary(job.searchableText, mode)) {
       excludeReasons.push(`命中排除工作方式：${mode}`);
     }
   }

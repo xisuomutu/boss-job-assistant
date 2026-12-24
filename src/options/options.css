@@ -381,6 +381,55 @@ body {
   background: var(--bg-page);
 }
 
+/* 非阻断配置风险提醒横幅（纯色暖琥珀底 + 左侧 3px 竖线 + 楷体，零卡片投影） */
+.warning-banner {
+  margin-top: 12px;
+  background: var(--amber-soft);
+  border-top: 1px solid var(--amber-border);
+  border-bottom: 1px solid var(--amber-border);
+  border-left: 3px solid var(--amber);
+  padding: 11px 16px;
+  color: var(--text-primary);
+  scroll-margin-top: 24px;
+}
+
+.warning-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--amber);
+  margin-bottom: 6px;
+}
+
+.warning-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.warning-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border-top: 1px solid var(--amber-border);
+  font-family: var(--font-kai);
+}
+
+.warning-list li {
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--amber-border);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.warning-list li:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
 /* 大分区：纯白/纯深平铺 + 1px 细分割线，零卡片边框与投影 */
 .opt-card {
   background: transparent;
@@ -1106,7 +1155,8 @@ body {
   }
 
   .opt-card,
-  .conflict-banner {
+  .conflict-banner,
+  .warning-banner {
     scroll-margin-top: 152px;
   }
 

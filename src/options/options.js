@@ -24,7 +24,9 @@ import {
   cleanText,
   downloadJsonFile,
   escapeHtml,
-  parseKeywordList
+  parseAliasText,
+  parseKeywordList,
+  repairAliasMap
 } from '../shared/utils.js';
 import { validateRulesConflict } from '../engine/matcher.js';
 
@@ -74,6 +76,8 @@ const els = {
   validationText: document.getElementById('opt-validation-text'),
   conflictBanner: document.getElementById('opt-conflict-banner'),
   conflictList: document.getElementById('opt-conflict-list'),
+  warningBanner: document.getElementById('opt-warning-banner'),
+  warningList: document.getElementById('opt-warning-list'),
 
   // 主题与使用说明
   btnToggleTheme: document.getElementById('btn-toggle-theme'),
@@ -330,8 +334,9 @@ function renderVersion() {
 }
 
 function formatAliasMap(map = {}) {
+  const repaired = repairAliasMap(map);
   const lines = [];
-  for (const [canonical, aliases] of Object.entries(map || {})) {
+  for (const [canonical, aliases] of Object.entries(repaired)) {
     const key = cleanText(canonical);
     if (!key) continue;
     const list = Array.isArray(aliases)
@@ -342,24 +347,6 @@ function formatAliasMap(map = {}) {
     }
   }
   return lines.join('\n');
-}
-
-function parseAliasText(text = '') {
-  const map = {};
-  const lines = String(text || '').split(/\r?\n/);
-  for (const rawLine of lines) {
-    const line = cleanText(rawLine);
-    if (!line || line.startsWith('#')) continue;
-    const sepIdx = line.search(/[=:：]/);
-    if (sepIdx <= 0) continue;
-    const canonical = cleanText(line.slice(0, sepIdx));
-    const aliasPart = line.slice(sepIdx + 1);
-    const aliases = parseKeywordList(aliasPart);
-    if (canonical && aliases.length > 0) {
-      map[canonical] = [...new Set([...(map[canonical] || []), ...aliases])];
-    }
-  }
-  return map;
 }
 
 function renderHeaderMeta() {
@@ -857,10 +844,23 @@ function renderConflictList(errors = []) {
     .join('');
 }
 
+function renderWarningList(warnings = []) {
+  if (!els.warningBanner || !els.warningList) return;
+  const list = Array.isArray(warnings) ? warnings.filter(Boolean) : [];
+  if (list.length === 0) {
+    els.warningBanner.hidden = true;
+    els.warningList.innerHTML = '';
+    return;
+  }
+  els.warningBanner.hidden = false;
+  els.warningList.innerHTML = list.map((w) => `<li>${escapeHtml(w)}</li>`).join('');
+}
+
 function runRealtimeConflictCheck() {
   const candidate = readCandidateRulesFromForm();
   const check = validateRulesConflict(state.profile, candidate);
   renderConflictList(check.valid ? [] : check.errors);
+  renderWarningList(check.warnings || []);
   return { candidate, check };
 }
 

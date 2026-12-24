@@ -12,7 +12,7 @@ import {
   STORAGE_KEYS,
   UI_THEMES
 } from './constants.js';
-import { clamp, deepClone } from './utils.js';
+import { clamp, deepClone, repairAliasMap } from './utils.js';
 
 function getDefaultArea() {
   if (typeof chrome !== 'undefined' && chrome.storage?.local) {
@@ -115,9 +115,9 @@ export function createStorageAdapter(storageArea = null) {
       exclude,
       thresholds: { ...base.thresholds, ...(raw?.thresholds || {}) },
       customAliases: {
-        positions: { ...(raw?.customAliases?.positions || {}) },
-        skills: { ...(raw?.customAliases?.skills || {}) },
-        cities: { ...(raw?.customAliases?.cities || {}) }
+        positions: repairAliasMap(raw?.customAliases?.positions || {}),
+        skills: repairAliasMap(raw?.customAliases?.skills || {}),
+        cities: repairAliasMap(raw?.customAliases?.cities || {})
       }
     };
 
