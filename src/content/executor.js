@@ -130,6 +130,7 @@ export class AutoExecutor {
     this.adapter = adapter;
     this.bridge = bridge;
     this.badgeOverlay = badgeOverlay;
+    this.explicitTimings = { ...(timings || {}) };
     this.timings = buildDefaultTimings(timings);
     this.rng = rng;
     this.nowFn = nowFn;
@@ -148,7 +149,7 @@ export class AutoExecutor {
     this.cooldown = this._createEmptyCooldown();
     this.scrollInfo = {
       emptyScrollCount: 0,
-      maxEmptyScrolls: this.timings.maxEmptyScrolls,
+      maxEmptyScrolls: this._getEffectiveTimings().maxEmptyScrolls,
       totalScrolls: 0
     };
 
@@ -226,6 +227,9 @@ export class AutoExecutor {
       else if (item.status === JOB_STATUS.PARSE_FAILED) parseFailed += 1;
     }
 
+    const effectiveTimings = this._getEffectiveTimings();
+    const sessionLimit = this._getEffectiveSessionLimit();
+
     return {
       status: this.status,
       statusLabel: EXEC_STATUS_LABELS[this.status] || this.status,
@@ -247,11 +251,15 @@ export class AutoExecutor {
         externalProcessed,
         sent: Math.max(this.sessionSentCount, sentInList),
         sessionSent: this.sessionSentCount,
+        sessionLimit,
         unknown,
         failed,
         parseFailed
       },
-      scroll: { ...this.scrollInfo },
+      scroll: {
+        ...this.scrollInfo,
+        maxEmptyScrolls: effectiveTimings.maxEmptyScrolls
+      },
       stats: this.latestStats,
       jobs: sortedJobs,
       updatedAt: this.nowFn()
@@ -336,6 +344,7 @@ export class AutoExecutor {
     this.profile = profile;
     this.rules = rules;
     this.execConfig = { ...DEFAULT_EXEC_CONFIG, ...(execConfig || {}) };
+    this.scrollInfo.maxEmptyScrolls = this._getEffectiveTimings().maxEmptyScrolls;
     this.recordsMap = recRes.data.recordsMap || {};
     this.latestStats = stats || computeStats(this.recordsMap, this.execConfig, this.nowFn());
     if (sidePanel && typeof sidePanel.open === 'boolean') {
@@ -343,6 +352,106 @@ export class AutoExecutor {
     }
 
     return { ok: true };
+  }
+
+  /**
+   * 合并构造显式 timings 覆盖与 execConfig 动态参数：
+   * - 构造显式传入的 timings 键始终最高优先（保障单元测试加速超时不受影响）
+   * - 其余 6 项运行参数动态从 execConfig 读取并严格钳位
+   */
+  _getEffectiveTimings() {
+    const cfg = this.execConfig || DEFAULT_EXEC_CONFIG;
+    const exp = this.explicitTimings || {};
+
+    const resolveInt = (expKey, cfgVal, min, max, fallback) => {
+      if (exp[expKey] !== undefined) return this.timings[expKey];
+      if (cfgVal === null || cfgVal === undefined || cfgVal === '') return fallback;
+      const num = Number(cfgVal);
+      if (!Number.isFinite(num)) return fallback;
+      return clamp(Math.round(num), min, max, fallback);
+    };
+
+    const resolveSecMs = (expKey, cfgSecVal, minSec, maxSec, fallbackSec) => {
+      if (exp[expKey] !== undefined) return this.timings[expKey];
+      if (cfgSecVal === null || cfgSecVal === undefined || cfgSecVal === '') {
+        return Math.round(fallbackSec * 1000);
+      }
+      const num = Number(cfgSecVal);
+      const clampedSec = Number.isFinite(num)
+        ? clamp(Math.round(num * 10) / 10, minSec, maxSec, fallbackSec)
+        : fallbackSec;
+      return Math.round(clampedSec * 1000);
+    };
+
+    return {
+      ...this.timings,
+      maxEmptyScrolls: resolveInt(
+        'maxEmptyScrolls',
+        cfg.maxEmptyScrolls,
+        HARD_LIMITS.MIN_EMPTY_SCROLLS,
+        HARD_LIMITS.MAX_EMPTY_SCROLLS,
+        DEFAULT_EXEC_CONFIG.maxEmptyScrolls
+      ),
+      maxParseFailures: resolveInt(
+        'maxParseFailures',
+        cfg.maxConsecutiveParseFailures,
+        HARD_LIMITS.MIN_PARSE_FAILURES,
+        HARD_LIMITS.MAX_PARSE_FAILURES,
+        DEFAULT_EXEC_CONFIG.maxConsecutiveParseFailures
+      ),
+      cardSwitchDelayMs: resolveSecMs(
+        'cardSwitchDelayMs',
+        cfg.cardSwitchDelaySec,
+        HARD_LIMITS.MIN_CARD_SWITCH_DELAY_SEC,
+        HARD_LIMITS.MAX_CARD_SWITCH_DELAY_SEC,
+        DEFAULT_EXEC_CONFIG.cardSwitchDelaySec
+      ),
+      detailSyncTimeoutMs: resolveSecMs(
+        'detailSyncTimeoutMs',
+        cfg.detailSyncTimeoutSec,
+        HARD_LIMITS.MIN_DETAIL_SYNC_TIMEOUT_SEC,
+        HARD_LIMITS.MAX_DETAIL_SYNC_TIMEOUT_SEC,
+        DEFAULT_EXEC_CONFIG.detailSyncTimeoutSec
+      ),
+      modalConfirmTimeoutMs: resolveSecMs(
+        'modalConfirmTimeoutMs',
+        cfg.modalConfirmTimeoutSec,
+        HARD_LIMITS.MIN_MODAL_CONFIRM_TIMEOUT_SEC,
+        HARD_LIMITS.MAX_MODAL_CONFIRM_TIMEOUT_SEC,
+        DEFAULT_EXEC_CONFIG.modalConfirmTimeoutSec
+      ),
+      scrollWaitTimeoutMs: resolveSecMs(
+        'scrollWaitTimeoutMs',
+        cfg.scrollWaitTimeoutSec,
+        HARD_LIMITS.MIN_SCROLL_WAIT_TIMEOUT_SEC,
+        HARD_LIMITS.MAX_SCROLL_WAIT_TIMEOUT_SEC,
+        DEFAULT_EXEC_CONFIG.scrollWaitTimeoutSec
+      )
+    };
+  }
+
+  /** 读取当前生效的本次执行沟通上限（默认 150，范围 1~150，对齐单账号每日最多 150 位 HR 限制） */
+  _getEffectiveSessionLimit() {
+    const raw = this.execConfig?.sessionLimit;
+    if (raw === null || raw === undefined || raw === '') {
+      return DEFAULT_EXEC_CONFIG.sessionLimit;
+    }
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num <= 0) {
+      return DEFAULT_EXEC_CONFIG.sessionLimit;
+    }
+    return clamp(
+      Math.round(num),
+      HARD_LIMITS.MIN_SESSION_LIMIT,
+      HARD_LIMITS.MAX_SESSION_LIMIT,
+      DEFAULT_EXEC_CONFIG.sessionLimit
+    );
+  }
+
+  /** 检查本次执行会话是否已达到单次沟通上限 */
+  _hasReachedSessionLimit() {
+    const limit = this._getEffectiveSessionLimit();
+    return limit !== null && this.sessionSentCount >= limit;
   }
 
   /** 包装程序自身发起的 DOM 点击，避免触发“用户手动点击冲突”误报 */
@@ -660,7 +769,7 @@ export class AutoExecutor {
     this.consecutiveParseFailures = 0;
     this.scrollInfo = {
       emptyScrollCount: 0,
-      maxEmptyScrolls: this.timings.maxEmptyScrolls,
+      maxEmptyScrolls: this._getEffectiveTimings().maxEmptyScrolls,
       totalScrolls: 0
     };
     this.startUrl = gate.page.url;
@@ -902,6 +1011,7 @@ export class AutoExecutor {
   async handleConfigUpdated(payload = {}) {
     if (payload.execConfig) {
       this.execConfig = { ...this.execConfig, ...payload.execConfig };
+      this.scrollInfo.maxEmptyScrolls = this._getEffectiveTimings().maxEmptyScrolls;
     }
     if (payload.profile) {
       this.profile = payload.profile;
@@ -1086,6 +1196,14 @@ export class AutoExecutor {
           return;
         }
 
+        if (this._hasReachedSessionLimit()) {
+          const sessionLimit = this._getEffectiveSessionLimit();
+          await this._finishCompleted(
+            `已达到本次执行沟通上限（${this.sessionSentCount} / ${sessionLimit}），自动结束本次执行`
+          );
+          return;
+        }
+
         const page = this.adapter.detectPage();
         if (page.pageType === PAGE_TYPES.JOB_DETAIL) {
           await this._processStandaloneDetailPage(signal);
@@ -1123,6 +1241,14 @@ export class AutoExecutor {
             return;
           }
 
+          if (this._hasReachedSessionLimit()) {
+            const sessionLimit = this._getEffectiveSessionLimit();
+            await this._finishCompleted(
+              `已达到本次执行沟通上限（${this.sessionSentCount} / ${sessionLimit}），自动结束本次执行`
+            );
+            return;
+          }
+
           const sentThisCard = await this._processSingleCard(card, identity, signal);
           if (!this.isActive() || signal.aborted) return;
 
@@ -1130,6 +1256,13 @@ export class AutoExecutor {
             if (this._hasReachedDailyLimit()) {
               await this._finishCompleted(
                 `已达到今日沟通上限（${this.latestStats.today.greetedCount} / ${this.latestStats.today.dailyLimit}），自动结束本次执行`
+              );
+              return;
+            }
+            if (this._hasReachedSessionLimit()) {
+              const sessionLimit = this._getEffectiveSessionLimit();
+              await this._finishCompleted(
+                `已达到本次执行沟通上限（${this.sessionSentCount} / ${sessionLimit}），自动结束本次执行`
               );
               return;
             }
@@ -1202,12 +1335,14 @@ export class AutoExecutor {
       this._performProgrammaticClick(card.element, 'card');
     }
 
+    const effectiveTimings = this._getEffectiveTimings();
+
     // 短暂切换缓冲，避免过快点击
-    if (this.timings.cardSwitchDelayMs > 0) {
-      await sleep(this.timings.cardSwitchDelayMs, signal);
+    if (effectiveTimings.cardSwitchDelayMs > 0) {
+      await sleep(effectiveTimings.cardSwitchDelayMs, signal);
     }
 
-    // 3. 等待右侧详情同步并通过防串岗强校验（5000ms 超时）
+    // 3. 等待右侧详情同步并通过防串岗强校验（默认 5000ms，支持配置）
     const syncResult = await this._waitForRightDetailSync(card, signal);
     if (!syncResult.ok) {
       if (syncResult.aborted) return false;
@@ -1215,7 +1350,9 @@ export class AutoExecutor {
         targetStatus: EXEC_STATUS.BLOCKED,
         kind: 'detail_mismatch',
         title: '防串岗校验未通过，已暂停执行',
-        what: syncResult.reason || '点击左侧卡片后右侧详情未在 5 秒内同步或岗位信息不一致',
+        what:
+          syncResult.reason ||
+          `点击左侧卡片后右侧详情未在 ${(effectiveTimings.detailSyncTimeoutMs / 1000).toFixed(1)} 秒内同步或岗位信息不一致`,
         sentStatus: '已阻止发送，未向任何招聘者发出消息',
         nextStep: '请检查页面右侧职位详情是否正常加载，确认一致后再点击「恢复」',
         level: 'warn'
@@ -1262,8 +1399,9 @@ export class AutoExecutor {
     this._syncBadges();
     this._emitUpdate();
 
-    // 连续解析失败熔断检查（连续 5 次）
+    // 连续解析失败熔断检查（默认连续 5 次，支持配置）
     if (evalRes.status === JOB_STATUS.PARSE_FAILED) {
+      const maxParseFailures = this._getEffectiveTimings().maxParseFailures;
       this.consecutiveParseFailures += 1;
       await this._log({
         level: 'warn',
@@ -1272,9 +1410,9 @@ export class AutoExecutor {
         title: evalRes.title,
         company: evalRes.company,
         status: JOB_STATUS.PARSE_FAILED,
-        reason: `连续解析失败 ${this.consecutiveParseFailures}/${this.timings.maxParseFailures}`
+        reason: `连续解析失败 ${this.consecutiveParseFailures}/${maxParseFailures}`
       });
-      if (this.consecutiveParseFailures >= this.timings.maxParseFailures) {
+      if (this.consecutiveParseFailures >= maxParseFailures) {
         await this._tripBreaker({
           targetStatus: EXEC_STATUS.BLOCKED,
           kind: 'parse_failures',
@@ -1359,7 +1497,14 @@ export class AutoExecutor {
     }
 
     if (this.isActive() && !signal.aborted) {
-      await this._finishCompleted('当前职位详情页处理完成');
+      if (this._hasReachedSessionLimit()) {
+        const sessionLimit = this._getEffectiveSessionLimit();
+        await this._finishCompleted(
+          `已达到本次执行沟通上限（${this.sessionSentCount} / ${sessionLimit}），自动结束本次执行`
+        );
+      } else {
+        await this._finishCompleted('当前职位详情页处理完成');
+      }
     }
   }
 
@@ -1520,8 +1665,9 @@ export class AutoExecutor {
     }
 
     if (!confirmOutcome.found) {
-      // 6s 超时未见到「已向BOSS发送消息」弹窗 → 严格记 unknown_result 并熔断，永不重试
-      const timeoutReason = `点击「立即沟通」后 ${(this.timings.modalConfirmTimeoutMs / 1000).toFixed(1)} 秒内未出现「已向BOSS发送消息」确认弹窗，结果未知（禁止自动重试）`;
+      // 超时未见到「已向BOSS发送消息」弹窗 → 严格记 unknown_result 并熔断，永不重试
+      const confirmTimeoutMs = this._getEffectiveTimings().modalConfirmTimeoutMs;
+      const timeoutReason = `点击「立即沟通」后 ${(confirmTimeoutMs / 1000).toFixed(1)} 秒内未出现「已向BOSS发送消息」确认弹窗，结果未知（禁止自动重试）`;
       await this._upsertRecordLocal({
         ...recordBase,
         status: JOB_STATUS.UNKNOWN_RESULT,
@@ -1617,9 +1763,10 @@ export class AutoExecutor {
     return true;
   }
 
-  /** 等待右侧详情面板同步并满足防串岗强校验（5000ms） */
+  /** 等待右侧详情面板同步并满足防串岗强校验（默认 5000ms，支持配置） */
   async _waitForRightDetailSync(card, signal) {
-    const deadline = this.nowFn() + Math.max(20, this.timings.detailSyncTimeoutMs);
+    const effectiveTimings = this._getEffectiveTimings();
+    const deadline = this.nowFn() + Math.max(20, effectiveTimings.detailSyncTimeoutMs);
     let lastReason = '右侧详情面板未加载';
 
     while (!signal.aborted && this.isActive()) {
@@ -1656,11 +1803,12 @@ export class AutoExecutor {
     return { ok: false, aborted: true, reason: '执行已中止' };
   }
 
-  /** 等待「已向BOSS发送消息」实测确认弹窗，或明确观测到按钮切换为「继续沟通」（6000ms） */
+  /** 等待「已向BOSS发送消息」实测确认弹窗，或明确观测到按钮切换为「继续沟通」（默认 6000ms，支持配置） */
   async _waitForGreetConfirmModal(signal) {
-    const deadline = this.nowFn() + Math.max(20, this.timings.modalConfirmTimeoutMs);
+    const modalConfirmTimeoutMs = this._getEffectiveTimings().modalConfirmTimeoutMs;
+    const deadline = this.nowFn() + Math.max(20, modalConfirmTimeoutMs);
     let buttonChangedSince = null;
-    const buttonConfirmGraceMs = Math.min(400, Math.max(20, Math.floor(this.timings.modalConfirmTimeoutMs / 4)));
+    const buttonConfirmGraceMs = Math.min(400, Math.max(20, Math.floor(modalConfirmTimeoutMs / 4)));
 
     while (!signal.aborted && this.isActive()) {
       const modal = this.adapter.findGreetSuccessModal();
@@ -1806,15 +1954,17 @@ export class AutoExecutor {
     return true;
   }
 
-  /** 向下滚动左侧列表并等待新卡片（4500ms），连续 5 次空滚动自动 completed 结束 */
+  /** 向下滚动左侧列表并等待新卡片（默认 4500ms），连续空滚动达阈值自动 completed 结束 */
   async _scrollAndWaitForNewCards(signal) {
+    const effectiveTimings = this._getEffectiveTimings();
+    this.scrollInfo.maxEmptyScrolls = effectiveTimings.maxEmptyScrolls;
     this.status = EXEC_STATUS.SCROLLING;
     this.scrollInfo.totalScrolls += 1;
     this._emitUpdate();
 
     this.adapter.scrollJobListDown();
 
-    const deadline = this.nowFn() + Math.max(20, this.timings.scrollWaitTimeoutMs);
+    const deadline = this.nowFn() + Math.max(20, effectiveTimings.scrollWaitTimeoutMs);
     while (!signal.aborted && this.isActive()) {
       if (!(await this._checkRuntimeGuards(signal))) return false;
 
@@ -1836,14 +1986,16 @@ export class AutoExecutor {
 
     if (signal.aborted || !this.isActive()) return false;
 
+    const maxEmptyScrolls = this._getEffectiveTimings().maxEmptyScrolls;
+    this.scrollInfo.maxEmptyScrolls = maxEmptyScrolls;
     this.scrollInfo.emptyScrollCount += 1;
     await this._log({
       level: 'info',
       event: 'empty_scroll',
-      reason: `向下滚动未加载到新职位（连续空滚动 ${this.scrollInfo.emptyScrollCount} / ${this.timings.maxEmptyScrolls}）`
+      reason: `向下滚动未加载到新职位（连续空滚动 ${this.scrollInfo.emptyScrollCount} / ${maxEmptyScrolls}）`
     });
 
-    if (this.scrollInfo.emptyScrollCount >= this.timings.maxEmptyScrolls) {
+    if (this.scrollInfo.emptyScrollCount >= maxEmptyScrolls) {
       await this._finishCompleted(
         `连续 ${this.scrollInfo.emptyScrollCount} 次向下滚动未加载到新职位，已自动结束本次执行`
       );

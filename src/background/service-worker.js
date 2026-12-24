@@ -36,7 +36,11 @@ const BOSS_TAB_URL_PATTERNS = [
 ];
 
 const VALID_RECORD_STATUSES = new Set(Object.values(JOB_STATUS));
-const STALE_SENDING_GRACE_MS = HARD_LIMITS.MODAL_CONFIRM_TIMEOUT_MS + 10000;
+const STALE_SENDING_GRACE_MS =
+  Math.max(
+    HARD_LIMITS.MODAL_CONFIRM_TIMEOUT_MS,
+    HARD_LIMITS.MAX_MODAL_CONFIRM_TIMEOUT_SEC * 1000
+  ) + 10000;
 
 function normalizeMatchText(str) {
   return cleanText(str)
@@ -332,6 +336,10 @@ export function createBackgroundController({
 
             // 合并嵌套结构但先保留原始输入值，确保冲突/全0权重/阈值倒挂校验不被提前钳位掩盖
             const candidateRules = {
+              enableBuiltinPositionAliases:
+                payload.enableBuiltinPositionAliases !== undefined
+                  ? Boolean(payload.enableBuiltinPositionAliases)
+                  : currentRules.enableBuiltinPositionAliases,
               weights: { ...currentRules.weights, ...(payload.weights || {}) },
               required: { ...currentRules.required, ...(payload.required || {}) },
               exclude: { ...currentRules.exclude, ...(payload.exclude || {}) },
@@ -401,7 +409,7 @@ export function createBackgroundController({
             await appendLogInternal({
               level: 'info',
               event: 'exec_config_saved',
-              reason: `已更新执行配置（总开关：${saved.masterEnabled ? '开启' : '关闭'}，每日上限：${saved.dailyLimit}，冷却：${saved.minIntervalSec}~${saved.maxIntervalSec}s）`
+              reason: `已更新执行配置（总开关：${saved.masterEnabled ? '开启' : '关闭'}，每日上限：${saved.dailyLimit}，本次上限：${saved.sessionLimit}，冷却：${saved.minIntervalSec}~${saved.maxIntervalSec}s，空滚上限：${saved.maxEmptyScrolls}次）`
             });
 
             const evtPayload = {

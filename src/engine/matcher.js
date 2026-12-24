@@ -94,10 +94,25 @@ export function validateRulesConflict(profile = {}, rules = {}) {
     }
   }
 
+  const enableBuiltinPosAliases = rules?.enableBuiltinPositionAliases !== false;
+  const posAliasLookup = buildAliasLookup(
+    enableBuiltinPosAliases ? POSITION_ALIASES : {},
+    customAliases.positions || {}
+  );
+
   const targetPositions = parseKeywordList(profile?.targetPositions || []);
   for (const pos of targetPositions) {
     if (excludeTitleSet.has(pos.toLowerCase())) {
       errors.push(`规则冲突：目标岗位「${pos}」同时存在于排除标题词中`);
+      continue;
+    }
+    const expanded = expandTermWithAliases(pos, posAliasLookup);
+    for (const variant of expanded) {
+      if (variant.toLowerCase() !== pos.toLowerCase() && excludeTitleSet.has(variant.toLowerCase())) {
+        warnings.push(
+          `规则提示：目标岗位「${pos}」的展开别名「${variant}」出现在排除标题词中（排除项优先）`
+        );
+      }
     }
   }
 
@@ -173,13 +188,16 @@ function computeCompleteness(job) {
   return clamp(score, 0, 100, 0);
 }
 
-function evaluatePositionDim(job, profile, customAliases) {
+function evaluatePositionDim(job, profile, customAliases, enableBuiltinPositionAliases = true) {
   const targets = parseKeywordList(profile?.targetPositions || []);
   if (targets.length === 0) {
-    return { rawScore: 100, satisfied: true, missing: false, matched: [], reason: '未限制目标岗位' };
+    return { configured: false, rawScore: null, satisfied: true, missing: false, matched: [], reason: '未限制目标岗位（不参与计分）' };
   }
 
-  const lookup = buildAliasLookup(POSITION_ALIASES, customAliases?.positions || {});
+  const lookup = buildAliasLookup(
+    enableBuiltinPositionAliases ? POSITION_ALIASES : {},
+    customAliases?.positions || {}
+  );
   let bestScore = 0;
   const matched = [];
   const bodyText = [job.tags.join(' '), job.description].filter(Boolean).join('\n');
@@ -206,15 +224,15 @@ function evaluatePositionDim(job, profile, customAliases) {
 
   const dedupMatched = [...new Set(matched)];
   if (bestScore >= 100) {
-    return { rawScore: 100, satisfied: true, missing: false, matched: dedupMatched, reason: `标题精准命中：${dedupMatched.join('、')}` };
+    return { configured: true, rawScore: 100, satisfied: true, missing: false, matched: dedupMatched, reason: `标题精准命中：${dedupMatched.join('、')}` };
   }
   if (bestScore >= 90) {
-    return { rawScore: 90, satisfied: true, missing: false, matched: dedupMatched, reason: `标题别名命中：${dedupMatched.join('、')}` };
+    return { configured: true, rawScore: 90, satisfied: true, missing: false, matched: dedupMatched, reason: `标题别名命中：${dedupMatched.join('、')}` };
   }
   if (bestScore >= 55) {
-    return { rawScore: 55, satisfied: false, missing: false, matched: dedupMatched, reason: `仅描述命中相关岗位词：${dedupMatched.join('、')}` };
+    return { configured: true, rawScore: 55, satisfied: false, missing: false, matched: dedupMatched, reason: `仅描述命中相关岗位词：${dedupMatched.join('、')}` };
   }
-  return { rawScore: 0, satisfied: false, missing: false, matched: [], reason: '未命中目标岗位关键词' };
+  return { configured: true, rawScore: 0, satisfied: false, missing: false, matched: [], reason: '未命中目标岗位关键词' };
 }
 
 function evaluateCityDim(job, profile, customAliases) {
@@ -226,18 +244,18 @@ function evaluateCityDim(job, profile, customAliases) {
     )
   ];
   if (targets.length === 0) {
-    return { rawScore: 100, satisfied: true, missing: false, matched: [], reason: '未限制期望城市' };
+    return { configured: false, rawScore: null, satisfied: true, missing: false, matched: [], reason: '未限制期望城市（不参与计分）' };
   }
   if (!job.city) {
-    return { rawScore: 0, satisfied: false, missing: true, matched: [], reason: '岗位城市缺失' };
+    return { configured: true, rawScore: 0, satisfied: false, missing: true, matched: [], reason: '岗位城市缺失' };
   }
   if (targets.includes(job.city)) {
-    return { rawScore: 100, satisfied: true, missing: false, matched: [job.city], reason: `命中期望城市：${job.city}` };
+    return { configured: true, rawScore: 100, satisfied: true, missing: false, matched: [job.city], reason: `命中期望城市：${job.city}` };
   }
   if (profile?.allowRemote && job.isRemote) {
-    return { rawScore: 90, satisfied: true, missing: false, matched: ['远程'], reason: '岗位支持远程办公' };
+    return { configured: true, rawScore: 90, satisfied: true, missing: false, matched: ['远程'], reason: '岗位支持远程办公' };
   }
-  return { rawScore: 0, satisfied: false, missing: false, matched: [], reason: `城市不匹配（岗位：${job.city}）` };
+  return { configured: true, rawScore: 0, satisfied: false, missing: false, matched: [], reason: `城市不匹配（岗位：${job.city}）` };
 }
 
 function evaluateSalaryDim(job, profile) {
@@ -245,15 +263,17 @@ function evaluateSalaryDim(job, profile) {
   const maxExp = Number(profile?.maxSalaryK || 0);
   if (minExp <= 0 && maxExp <= 0) {
     return {
-      rawScore: 100,
+      configured: false,
+      rawScore: null,
       satisfied: true,
       missing: !job.salary?.known,
       matched: [],
-      reason: '未限制期望薪资'
+      reason: '未限制期望薪资（不参与计分）'
     };
   }
   if (!job.salary?.known) {
     return {
+      configured: true,
       rawScore: 0,
       satisfied: false,
       missing: true,
@@ -268,6 +288,7 @@ function evaluateSalaryDim(job, profile) {
 
   if (jMin >= targetFloor) {
     return {
+      configured: true,
       rawScore: 100,
       satisfied: true,
       missing: false,
@@ -282,6 +303,7 @@ function evaluateSalaryDim(job, profile) {
         ? 85
         : Math.round(55 + 25 * ((jMax - targetFloor) / Math.max(1, jMax - jMin)));
     return {
+      configured: true,
       rawScore: clamp(score, 55, 85, 70),
       satisfied: true,
       missing: false,
@@ -293,6 +315,7 @@ function evaluateSalaryDim(job, profile) {
   const ratio = targetFloor > 0 ? jMax / targetFloor : 0;
   const lowScore = ratio >= 0.85 ? Math.round(ratio * 45) : Math.round(ratio * 35);
   return {
+    configured: true,
     rawScore: clamp(lowScore, 0, 44, 0),
     satisfied: false,
     missing: false,
@@ -327,12 +350,13 @@ function evaluateSkillsDim(job, profile, rules) {
 
   if (targetSkills.length === 0) {
     return {
-      rawScore: 100,
+      configured: false,
+      rawScore: null,
       satisfied: true,
       missing: false,
       matched: [],
       missingRequiredSkills,
-      reason: '未限制核心技能'
+      reason: '未限制核心技能（不参与计分）'
     };
   }
 
@@ -347,6 +371,7 @@ function evaluateSkillsDim(job, profile, rules) {
         : '未命中期望核心技能';
 
   return {
+    configured: true,
     rawScore,
     satisfied,
     missing: hitSkills.length === 0 && descMissing,
@@ -357,29 +382,34 @@ function evaluateSkillsDim(job, profile, rules) {
 }
 
 function evaluateExperienceDim(job, profile) {
-  const userYears = Math.max(0, Number(profile?.experienceYears || 0));
+  const rawYears = profile?.experienceYears;
+  if (rawYears === null || rawYears === undefined || rawYears === '' || !Number.isFinite(Number(rawYears))) {
+    return { configured: false, rawScore: null, satisfied: true, missing: false, matched: [], reason: '未限制工作年限（不参与计分）' };
+  }
+  const userYears = Math.max(0, Number(rawYears));
   const exp = job.experience;
 
   if (!exp?.known) {
-    return { rawScore: 0, satisfied: false, missing: true, matched: [], reason: '经验要求缺失' };
+    return { configured: true, rawScore: 0, satisfied: false, missing: true, matched: [], reason: '经验要求缺失' };
   }
   if (exp.unlimited) {
-    return { rawScore: 100, satisfied: true, missing: false, matched: ['经验不限'], reason: '岗位经验不限' };
+    return { configured: true, rawScore: 100, satisfied: true, missing: false, matched: ['经验不限'], reason: '岗位经验不限' };
   }
   if (exp.freshGraduate) {
     if (userYears <= 1) {
-      return { rawScore: 100, satisfied: true, missing: false, matched: [job.experienceRaw], reason: '匹配在校/应届要求' };
+      return { configured: true, rawScore: 100, satisfied: true, missing: false, matched: [job.experienceRaw], reason: '匹配在校/应届要求' };
     }
     if (userYears <= 3) {
-      return { rawScore: 60, satisfied: true, missing: false, matched: [], reason: '岗位偏向应届生' };
+      return { configured: true, rawScore: 60, satisfied: true, missing: false, matched: [], reason: '岗位偏向应届生' };
     }
-    return { rawScore: 25, satisfied: false, missing: false, matched: [], reason: '岗位仅限在校/应届生' };
+    return { configured: true, rawScore: 25, satisfied: false, missing: false, matched: [], reason: '岗位仅限在校/应届生' };
   }
 
   const minY = exp.minYears ?? 0;
   if (userYears >= minY) {
     if (exp.maxYears !== null && userYears > exp.maxYears + 3) {
       return {
+        configured: true,
         rawScore: 85,
         satisfied: true,
         missing: false,
@@ -388,6 +418,7 @@ function evaluateExperienceDim(job, profile) {
       };
     }
     return {
+      configured: true,
       rawScore: 100,
       satisfied: true,
       missing: false,
@@ -398,30 +429,31 @@ function evaluateExperienceDim(job, profile) {
 
   const gap = minY - userYears;
   if (gap <= 1) {
-    return { rawScore: 65, satisfied: false, missing: false, matched: [], reason: `经验略低于要求（要求 ${job.experienceRaw}）` };
+    return { configured: true, rawScore: 65, satisfied: false, missing: false, matched: [], reason: `经验略低于要求（要求 ${job.experienceRaw}）` };
   }
   if (gap <= 2) {
-    return { rawScore: 35, satisfied: false, missing: false, matched: [], reason: `经验不足（要求 ${job.experienceRaw}）` };
+    return { configured: true, rawScore: 35, satisfied: false, missing: false, matched: [], reason: `经验不足（要求 ${job.experienceRaw}）` };
   }
-  return { rawScore: 0, satisfied: false, missing: false, matched: [], reason: `经验差距较大（要求 ${job.experienceRaw}）` };
+  return { configured: true, rawScore: 0, satisfied: false, missing: false, matched: [], reason: `经验差距较大（要求 ${job.experienceRaw}）` };
 }
 
 function evaluateEducationDim(job, profile) {
   const userEduKey = profile?.education || 'unlimited';
   const userLevel = EDUCATION_LEVELS[userEduKey] ?? 0;
+  if (userLevel === 0) {
+    return { configured: false, rawScore: null, satisfied: true, missing: false, matched: [], reason: '未限制个人学历（不参与计分）' };
+  }
   const edu = job.education;
 
   if (!edu?.known) {
-    return { rawScore: 0, satisfied: false, missing: true, matched: [], reason: '学历要求缺失' };
+    return { configured: true, rawScore: 0, satisfied: false, missing: true, matched: [], reason: '学历要求缺失' };
   }
   if (edu.unlimited || edu.level === 0) {
-    return { rawScore: 100, satisfied: true, missing: false, matched: ['学历不限'], reason: '岗位学历不限' };
-  }
-  if (userLevel === 0) {
-    return { rawScore: 50, satisfied: false, missing: true, matched: [], reason: '未填写个人学历，无法判定' };
+    return { configured: true, rawScore: 100, satisfied: true, missing: false, matched: ['学历不限'], reason: '岗位学历不限' };
   }
   if (userLevel >= edu.level) {
     return {
+      configured: true,
       rawScore: 100,
       satisfied: true,
       missing: false,
@@ -431,6 +463,7 @@ function evaluateEducationDim(job, profile) {
   }
   const gap = edu.level - userLevel;
   return {
+    configured: true,
     rawScore: gap === 1 ? 30 : 0,
     satisfied: false,
     missing: false,
@@ -444,6 +477,10 @@ function evaluateEducationDim(job, profile) {
  */
 export function evaluateJob(rawJob, profile = {}, rules = {}, recordLookup = {}) {
   const effectiveRules = {
+    enableBuiltinPositionAliases:
+      rules?.enableBuiltinPositionAliases !== undefined
+        ? Boolean(rules.enableBuiltinPositionAliases)
+        : DEFAULT_RULES.enableBuiltinPositionAliases,
     weights: { ...DEFAULT_RULES.weights, ...(rules?.weights || {}) },
     required: { ...DEFAULT_RULES.required, ...(rules?.required || {}) },
     exclude: { ...DEFAULT_RULES.exclude, ...(rules?.exclude || {}) },
@@ -543,7 +580,12 @@ export function evaluateJob(rawJob, profile = {}, rules = {}, recordLookup = {})
 
   // 3. 6 维评分（始终计算以提供完整可解释明细）
   const dimRawResults = {
-    position: evaluatePositionDim(job, profile, effectiveRules.customAliases),
+    position: evaluatePositionDim(
+      job,
+      profile,
+      effectiveRules.customAliases,
+      effectiveRules.enableBuiltinPositionAliases
+    ),
     city: evaluateCityDim(job, profile, effectiveRules.customAliases),
     salary: evaluateSalaryDim(job, profile),
     skills: evaluateSkillsDim(job, profile, effectiveRules),
@@ -553,17 +595,28 @@ export function evaluateJob(rawJob, profile = {}, rules = {}, recordLookup = {})
 
   const dimensions = {};
   const matchedKeywordsSet = new Set();
-  let weightedSum = 0;
+  let activeWeightSum = 0;
 
   for (const key of DIMENSION_KEYS) {
+    if (dimRawResults[key].configured) {
+      activeWeightSum += normWeights[key];
+    }
+  }
+
+  let weightedSum = 0;
+  for (const key of DIMENSION_KEYS) {
     const d = dimRawResults[key];
-    const nw = normWeights[key];
-    const ws = Math.round(d.rawScore * nw * 10) / 10;
-    weightedSum += d.rawScore * nw;
+    const effectiveWeight = d.configured && activeWeightSum > 0 ? normWeights[key] / activeWeightSum : 0;
+    const numericScore = d.configured && typeof d.rawScore === 'number' ? d.rawScore : 0;
+    const ws = d.configured ? Math.round(numericScore * effectiveWeight * 10) / 10 : 0;
+    if (d.configured) {
+      weightedSum += numericScore * effectiveWeight;
+    }
     dimensions[key] = {
-      rawScore: d.rawScore,
+      configured: Boolean(d.configured),
+      rawScore: d.configured ? d.rawScore : null,
       weight: rawWeights[key],
-      normalizedWeight: Math.round(nw * 1000) / 10,
+      normalizedWeight: Math.round(effectiveWeight * 1000) / 10,
       weightedScore: ws,
       satisfied: d.satisfied,
       missing: d.missing,
@@ -573,10 +626,15 @@ export function evaluateJob(rawJob, profile = {}, rules = {}, recordLookup = {})
     for (const kw of d.matched || []) matchedKeywordsSet.add(kw);
   }
 
-  const totalScore = clamp(Math.round(weightedSum), 0, 100, 0);
+  const hasAnyConfiguredDim = activeWeightSum > 0;
+  const totalScore = hasAnyConfiguredDim ? clamp(Math.round(weightedSum), 0, 100, 0) : 0;
   const completeness = computeCompleteness(job);
   const matchedKeywords = [...matchedKeywordsSet];
   const skipReasons = [];
+
+  if (!hasAnyConfiguredDim) {
+    skipReasons.push('未配置任何有效的求职筛选条件，禁止盲目发送');
+  }
 
   // 4. 必需项与严格缺失策略校验
   const req = effectiveRules.required;
@@ -626,7 +684,10 @@ export function evaluateJob(rawJob, profile = {}, rules = {}, recordLookup = {})
   const autoSendMin = Number(effectiveRules.thresholds.autoSendMinScore ?? 70);
   const minCompleteness = Number(effectiveRules.thresholds.minCompleteness ?? 70);
 
-  if (excludeReasons.length > 0) {
+  if (!hasAnyConfiguredDim) {
+    status = JOB_STATUS.SKIPPED;
+    eligibleForAuto = false;
+  } else if (excludeReasons.length > 0) {
     skipReasons.push(...excludeReasons);
     status = JOB_STATUS.EXCLUDED;
     eligibleForAuto = false;

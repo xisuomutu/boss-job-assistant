@@ -13,7 +13,10 @@
         <span class="pop-dot" id="pop-status-dot" aria-hidden="true"></span>
         <h1 class="pop-title">BOSS 求职辅助助手</h1>
       </div>
-      <span class="pop-version" id="popup-version">v-</span>
+      <div class="pop-header-right">
+        <button type="button" class="pop-guide-btn" id="btn-open-guide">使用说明</button>
+        <span class="pop-version" id="popup-version">v-</span>
+      </div>
     </header>
 
     <section class="pop-metrics" aria-label="核心统计指标">
@@ -56,6 +59,25 @@
       <button type="button" class="btn btn-primary" id="btn-open-sidepanel">打开侧边栏</button>
       <button type="button" class="btn btn-outline" id="btn-open-options">规则设置</button>
     </footer>
+
+    <!-- 简明使用说明弹窗 -->
+    <div class="pop-guide-backdrop" id="pop-guide-modal" role="dialog" aria-modal="true" aria-labelledby="pop-guide-title" hidden>
+      <div class="pop-guide-card">
+        <div class="pop-guide-head">
+          <strong id="pop-guide-title">使用说明与配置位置</strong>
+          <button type="button" class="pop-guide-close" id="btn-close-guide" aria-label="关闭使用说明">×</button>
+        </div>
+        <div class="pop-guide-body">
+          <p><strong>1. 日常使用（点「打开侧边栏」）</strong>：填写并确认求职条件、完成首次风险与 BOSS 默认招呼语确认，即可在 BOSS 职位页扫描打分、受监督自动打招呼、查看回复率与导出运行日志。</p>
+          <p><strong>2. 详细规则配置（点「规则设置」）</strong>：在新打开的完整设置页中调整 6 维权重、分数阈值、必需/排除项、内置别名开关、每日上限、40~80s 随机间隔及「高级执行参数」（含本次沟通上限 1~150、空滚次数、弱网超时等）与数据备份。</p>
+          <p><strong>3. 参数不懂看 <code>?</code></strong>：鼠标移到任意设置项旁的问号即可看到解释与举例。</p>
+        </div>
+        <div class="pop-guide-foot">
+          <button type="button" class="btn btn-outline btn-xs" id="btn-guide-options">前往规则设置</button>
+          <button type="button" class="btn btn-primary btn-xs" id="btn-guide-ok">我知道了</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script type="module" src="popup.js"></script>

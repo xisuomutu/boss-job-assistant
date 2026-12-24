@@ -78,6 +78,10 @@ function makeBaseProfile(overrides = {}) {
 
 function makeBaseRules(overrides = {}) {
   return {
+    enableBuiltinPositionAliases:
+      overrides.enableBuiltinPositionAliases !== undefined
+        ? Boolean(overrides.enableBuiltinPositionAliases)
+        : DEFAULT_RULES.enableBuiltinPositionAliases,
     weights: { ...DEFAULT_RULES.weights, ...(overrides.weights || {}) },
     required: {
       ...DEFAULT_RULES.required,
@@ -2164,4 +2168,376 @@ test('38. 点击立即沟通后无弹窗但按钮直接切换为「继续沟通�
   assert.equal(harness.executor.getSnapshot().status, EXEC_STATUS.COMPLETED);
   const records = await harness.storage.getRecordsMap();
   assert.equal(records['job:BTN_TRANS_01']?.status, JOB_STATUS.SENT);
+});
+
+test('39. 仅填写目标岗位关键词（ai应用开发/算法工程师）时：未配置维度不白送分，绝不误发机器人开发工程师', () => {
+  const onlyPosProfile = {
+    ...DEFAULT_PROFILE,
+    targetPositions: ['ai应用开发', '算法工程师'],
+    confirmed: true,
+    version: 1
+  };
+  const defaultRules = makeBaseRules();
+
+  const robotJob = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/ROBOT_01.html',
+    domJobId: 'ROBOT_01',
+    title: '机器人开发工程师 巡逻巡检方向',
+    company: '天津芯链科技有限公司',
+    tags: ['ROS', '嵌入式', 'C++'],
+    description: '负责巡逻巡检机器人的运动控制、传感器驱动开发与现场调试部署。'
+  });
+
+  const robotMentionAlgoJob = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/ROBOT_02.html',
+    domJobId: 'ROBOT_02',
+    title: '机器人开发工程师 巡逻巡检方向',
+    company: '天津芯链科技有限公司',
+    tags: ['ROS', '嵌入式'],
+    description: '负责巡检机器人整机开发，日常配合算法工程师完成感知模块集成联调。'
+  });
+
+  const aiAppJob = makeGoodJob({
+    url: 'https://www.zhipin.com/job_detail/AIAPP_01.html',
+    domJobId: 'AIAPP_01',
+    title: 'AI应用开发工程师',
+    company: '星辰智算科技',
+    tags: ['LLM', 'RAG'],
+    description: '负责企业级 AI 应用开发、Agent 编排与 RAG 问答系统落地。'
+  });
+
+  // A. 默认规则（required.position 默认 true + 未配置维度不参与计分）
+  assert.equal(DEFAULT_RULES.required.position, true);
+  const rRobot = evaluateJob(robotJob, onlyPosProfile, defaultRules, {});
+  assert.equal(rRobot.eligibleForAuto, false, '机器人开发工程师绝不允许自动发送');
+  assert.equal(rRobot.status, JOB_STATUS.SKIPPED);
+  assert.equal(rRobot.totalScore, 0);
+  assert.equal(rRobot.dimensions.city.configured, false);
+  assert.equal(rRobot.dimensions.city.rawScore, null);
+  assert.equal(rRobot.dimensions.skills.configured, false);
+  assert.equal(rRobot.dimensions.position.normalizedWeight, 100);
+
+  // 即使描述中顺口提到「算法工程师」，仅描述擦边也必须拦截
+  const rRobotMention = evaluateJob(robotMentionAlgoJob, onlyPosProfile, defaultRules, {});
+  assert.equal(rRobotMention.eligibleForAuto, false);
+  assert.equal(rRobotMention.status, JOB_STATUS.SKIPPED);
+  assert.equal(rRobotMention.totalScore, 55);
+
+  // 目标岗位正常命中应得满分且可自动发送
+  const rAiApp = evaluateJob(aiAppJob, onlyPosProfile, defaultRules, {});
+  assert.equal(rAiApp.eligibleForAuto, true);
+  assert.equal(rAiApp.status, JOB_STATUS.READY);
+  assert.equal(rAiApp.totalScore, 100);
+
+  // B. 兼容旧存量配置（即便旧用户已保存 required.position=false 且 experienceYears=0，依然绝不误发）
+  const legacyProfile = { ...onlyPosProfile, experienceYears: 0 };
+  const legacyRules = makeBaseRules({ required: { position: false } });
+  const rLegacyRobot = evaluateJob(robotJob, legacyProfile, legacyRules, {});
+  assert.equal(rLegacyRobot.eligibleForAuto, false, '旧配置下机器人开发工程师依然必须被拦截');
+  assert.ok(rLegacyRobot.totalScore < 70, `旧配置下得分应远低于 70，实际为 ${rLegacyRobot.totalScore}`);
+
+  // C. 6 维全部未配置时严禁盲目发送
+  const emptyProfile = { ...DEFAULT_PROFILE, confirmed: true };
+  const rEmpty = evaluateJob(aiAppJob, emptyProfile, legacyRules, {});
+  assert.equal(rEmpty.eligibleForAuto, false);
+  assert.equal(rEmpty.totalScore, 0);
+});
+
+// ================== 11. 新增 8 项可配置参数专项验收测试 ==================
+
+test('40. storage.js 新增 8 项配置参数默认值、严格钳位（含 sessionLimit 默认 150 / 1~150）与备份全对称', async () => {
+  const storage = createStorageAdapter(createMemoryStorageArea());
+
+  // A. 默认值校验
+  const defRules = await storage.getRules();
+  const defCfg = await storage.getExecConfig();
+  assert.equal(defRules.enableBuiltinPositionAliases, true);
+  assert.equal(defCfg.sessionLimit, 150);
+  assert.equal(defCfg.maxEmptyScrolls, 5);
+  assert.equal(defCfg.cardSwitchDelaySec, 0.8);
+  assert.equal(defCfg.detailSyncTimeoutSec, 5.0);
+  assert.equal(defCfg.modalConfirmTimeoutSec, 6.0);
+  assert.equal(defCfg.scrollWaitTimeoutSec, 4.5);
+  assert.equal(defCfg.maxConsecutiveParseFailures, 5);
+
+  // B. sessionLimit 为 null/''/<=0/NaN 均安全回退为默认 150
+  for (const blankVal of [null, undefined, '', 0, -10, 'invalid']) {
+    const saved = await storage.saveExecConfig({ sessionLimit: blankVal });
+    assert.equal(saved.sessionLimit, 150, `sessionLimit=${String(blankVal)} 应回退默认 150`);
+  }
+
+  // C. 上限超界钳位 + 1 位小数精度校验
+  const highClamped = await storage.saveExecConfig({
+    sessionLimit: 999,
+    maxEmptyScrolls: 99,
+    maxConsecutiveParseFailures: 50,
+    cardSwitchDelaySec: 25.4,
+    detailSyncTimeoutSec: 99.9,
+    modalConfirmTimeoutSec: 88.8,
+    scrollWaitTimeoutSec: 77.7
+  });
+  assert.equal(highClamped.sessionLimit, HARD_LIMITS.MAX_SESSION_LIMIT); // 150
+  assert.equal(highClamped.sessionLimit, 150);
+  assert.equal(highClamped.maxEmptyScrolls, HARD_LIMITS.MAX_EMPTY_SCROLLS); // 15
+  assert.equal(highClamped.maxConsecutiveParseFailures, HARD_LIMITS.MAX_PARSE_FAILURES); // 15
+  assert.equal(highClamped.cardSwitchDelaySec, HARD_LIMITS.MAX_CARD_SWITCH_DELAY_SEC); // 10.0
+  assert.equal(highClamped.detailSyncTimeoutSec, HARD_LIMITS.MAX_DETAIL_SYNC_TIMEOUT_SEC); // 20.0
+  assert.equal(highClamped.modalConfirmTimeoutSec, HARD_LIMITS.MAX_MODAL_CONFIRM_TIMEOUT_SEC); // 20.0
+  assert.equal(highClamped.scrollWaitTimeoutSec, HARD_LIMITS.MAX_SCROLL_WAIT_TIMEOUT_SEC); // 15.0
+
+  // D. 下限超界钳位
+  const lowClamped = await storage.saveExecConfig({
+    sessionLimit: 0.4,
+    maxEmptyScrolls: 0,
+    maxConsecutiveParseFailures: 1,
+    cardSwitchDelaySec: 0.1,
+    detailSyncTimeoutSec: 1.0,
+    modalConfirmTimeoutSec: 2.0,
+    scrollWaitTimeoutSec: 0.5
+  });
+  assert.equal(lowClamped.sessionLimit, HARD_LIMITS.MIN_SESSION_LIMIT); // 1
+  assert.equal(lowClamped.maxEmptyScrolls, HARD_LIMITS.MIN_EMPTY_SCROLLS); // 1
+  assert.equal(lowClamped.maxConsecutiveParseFailures, HARD_LIMITS.MIN_PARSE_FAILURES); // 2
+  assert.equal(lowClamped.cardSwitchDelaySec, HARD_LIMITS.MIN_CARD_SWITCH_DELAY_SEC); // 0.5
+  assert.equal(lowClamped.detailSyncTimeoutSec, HARD_LIMITS.MIN_DETAIL_SYNC_TIMEOUT_SEC); // 3.0
+  assert.equal(lowClamped.modalConfirmTimeoutSec, HARD_LIMITS.MIN_MODAL_CONFIRM_TIMEOUT_SEC); // 4.0
+  assert.equal(lowClamped.scrollWaitTimeoutSec, HARD_LIMITS.MIN_SCROLL_WAIT_TIMEOUT_SEC); // 2.0
+
+  // E. 正常值保留 1 位小数 & 导出导入对称（含 enableBuiltinPositionAliases: false）
+  await storage.saveRules(makeBaseRules({ enableBuiltinPositionAliases: false }));
+  const customCfg = await storage.saveExecConfig({
+    sessionLimit: 25,
+    maxEmptyScrolls: 3,
+    maxConsecutiveParseFailures: 4,
+    cardSwitchDelaySec: 1.26,
+    detailSyncTimeoutSec: 7.44,
+    modalConfirmTimeoutSec: 8.86,
+    scrollWaitTimeoutSec: 5.25
+  });
+  assert.equal(customCfg.sessionLimit, 25);
+  assert.equal(customCfg.cardSwitchDelaySec, 1.3);
+  assert.equal(customCfg.detailSyncTimeoutSec, 7.4);
+  assert.equal(customCfg.modalConfirmTimeoutSec, 8.9);
+  assert.equal(customCfg.scrollWaitTimeoutSec, 5.3);
+
+  const bundle = await storage.exportAll();
+  const storage2 = createStorageAdapter(createMemoryStorageArea());
+  await storage2.importAll(bundle);
+  const restoredRules = await storage2.getRules();
+  const restoredCfg = await storage2.getExecConfig();
+  assert.equal(restoredRules.enableBuiltinPositionAliases, false);
+  assert.equal(restoredCfg.sessionLimit, 25);
+  assert.equal(restoredCfg.maxEmptyScrolls, 3);
+  assert.equal(restoredCfg.maxConsecutiveParseFailures, 4);
+  assert.equal(restoredCfg.cardSwitchDelaySec, 1.3);
+  assert.equal(restoredCfg.detailSyncTimeoutSec, 7.4);
+  assert.equal(restoredCfg.modalConfirmTimeoutSec, 8.9);
+  assert.equal(restoredCfg.scrollWaitTimeoutSec, 5.3);
+});
+
+test('41. matcher.js enableBuiltinPositionAliases=false 不扩散内置岗位别名，仅匹配手填词与自定义别名；SW 日志记录新参数', async () => {
+  const profile = makeBaseProfile({
+    targetPositions: ['AI算法工程师'],
+    targetCities: [],
+    minSalaryK: 0,
+    maxSalaryK: 0,
+    skills: [],
+    experienceYears: null,
+    education: 'unlimited'
+  });
+
+  // 「深度学习算法」位于内置 POSITION_ALIASES['AI算法工程师'] 中
+  const builtinAliasJob = makeGoodJob({
+    title: '深度学习算法工程师',
+    description: '负责视觉与深度学习模型训练及推理部署优化，要求扎实算法能力。'
+  });
+  // 用户自定义别名岗位
+  const customAliasJob = makeGoodJob({
+    title: '端侧模型量化专家',
+    description: '负责大模型端侧量化压缩与推理引擎优化，具备扎实工程经验。'
+  });
+  // 精确匹配岗位
+  const exactJob = makeGoodJob({
+    title: 'AI算法工程师',
+    description: '负责企业级 AI 算法落地与工程化上线。'
+  });
+
+  // A. 默认开启内置同义词：命中内置别名 (90分, READY)
+  const rulesOn = makeBaseRules({ enableBuiltinPositionAliases: true });
+  const resOn = evaluateJob(builtinAliasJob, profile, rulesOn, {});
+  assert.equal(resOn.dimensions.position.rawScore, 90);
+  assert.equal(resOn.status, JOB_STATUS.READY);
+  assert.equal(resOn.eligibleForAuto, true);
+
+  // B. 关闭内置同义词：不再扩散内置别名 -> 未命中 (0分, SKIPPED)
+  const rulesOff = makeBaseRules({
+    enableBuiltinPositionAliases: false,
+    customAliases: { positions: { 'AI算法工程师': ['端侧模型量化专家'] } }
+  });
+  const resOffBuiltin = evaluateJob(builtinAliasJob, profile, rulesOff, {});
+  assert.equal(resOffBuiltin.dimensions.position.rawScore, 0);
+  assert.equal(resOffBuiltin.eligibleForAuto, false);
+  assert.equal(resOffBuiltin.status, JOB_STATUS.SKIPPED);
+
+  // C. 关闭内置同义词后，用户自定义岗位别名与手填词依然正常命中
+  const resOffCustom = evaluateJob(customAliasJob, profile, rulesOff, {});
+  assert.equal(resOffCustom.dimensions.position.rawScore, 90);
+  assert.equal(resOffCustom.eligibleForAuto, true);
+
+  const resOffExact = evaluateJob(exactJob, profile, rulesOff, {});
+  assert.equal(resOffExact.dimensions.position.rawScore, 100);
+  assert.equal(resOffExact.eligibleForAuto, true);
+
+  // D. Service Worker 持久化 enableBuiltinPositionAliases=false 并在 SAVE_EXEC_CONFIG 日志中记录单次上限与空滚上限
+  const storage = createStorageAdapter(createMemoryStorageArea());
+  const controller = createBackgroundController({ storage });
+  const saveRulesRes = await controller.handleMessage(
+    createMessage(MSG.SAVE_RULES, { enableBuiltinPositionAliases: false })
+  );
+  assert.equal(saveRulesRes.ok, true);
+  assert.equal(saveRulesRes.data.rules.enableBuiltinPositionAliases, false);
+
+  await controller.handleMessage(
+    createMessage(MSG.SAVE_EXEC_CONFIG, { sessionLimit: 18, maxEmptyScrolls: 7 })
+  );
+  const logs = await storage.getLogs();
+  const cfgLog = logs.find((l) => l.event === 'exec_config_saved');
+  assert.ok(cfgLog, '应记录 exec_config_saved 日志');
+  assert.ok(cfgLog.reason.includes('18'), `日志应包含 sessionLimit: ${cfgLog.reason}`);
+  assert.ok(cfgLog.reason.includes('7'), `日志应包含 maxEmptyScrolls: ${cfgLog.reason}`);
+});
+
+test('42. executor.js 命中 sessionLimit 本次执行沟通上限后自动完结并释放锁（默认 150，范围 1~150）', async () => {
+  const jobs = [
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/SL_01.html', domJobId: 'SL_01', company: '甲智算' }),
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/SL_02.html', domJobId: 'SL_02', company: '乙智算' }),
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/SL_03.html', domJobId: 'SL_03', company: '丙智算' }),
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/SL_04.html', domJobId: 'SL_04', company: '丁智算' })
+  ];
+
+  // A. sessionLimit = 2（小于默认 150 与 dailyLimit = 300）
+  const cappedHarness = await createExecutorTestHarness({
+    batches: [jobs],
+    execConfigOverrides: { dailyLimit: 300, sessionLimit: 2 }
+  });
+  const startRes = await cappedHarness.executor.start();
+  assert.equal(startRes.ok, true);
+  await cappedHarness.executor.waitForIdle();
+
+  const snap = cappedHarness.executor.getSnapshot();
+  assert.equal(snap.status, EXEC_STATUS.COMPLETED);
+  assert.equal(cappedHarness.getCounts().greetClickCount, 2);
+  assert.equal(snap.counts.sessionSent, 2);
+  assert.equal(snap.counts.sessionLimit, 2);
+  assert.equal(await cappedHarness.storage.getSession(), null);
+
+  const logs = await cappedHarness.storage.getLogs();
+  assert.ok(
+    logs.some((l) => l.event === 'execution_completed' && l.reason.includes('本次执行沟通上限')),
+    '应记录命中本次执行沟通上限的完成日志'
+  );
+
+  // B. 默认 sessionLimit = 150（传入 null 时也安全回退 150）：全部 4 个均正常发送完成
+  const defaultHarness = await createExecutorTestHarness({
+    batches: [jobs],
+    execConfigOverrides: { dailyLimit: 300, sessionLimit: null }
+  });
+  await defaultHarness.executor.start();
+  await defaultHarness.executor.waitForIdle();
+  assert.equal(defaultHarness.executor.getSnapshot().status, EXEC_STATUS.COMPLETED);
+  assert.equal(defaultHarness.getCounts().greetClickCount, 4);
+  assert.equal(defaultHarness.executor.getSnapshot().counts.sessionLimit, 150);
+});
+
+test('43. executor.js 自定义 maxEmptyScrolls 与 maxConsecutiveParseFailures 动态生效', async () => {
+  // A. 自定义 maxEmptyScrolls = 2（不传构造函数显式 maxEmptyScrolls 覆盖）
+  const oneJob = makeGoodJob({ url: 'https://www.zhipin.com/job_detail/ES_01.html', domJobId: 'ES_01' });
+  const scrollHarness = await createExecutorTestHarness({
+    batches: [[oneJob]],
+    execConfigOverrides: { maxEmptyScrolls: 2 },
+    behavior: { timings: { maxEmptyScrolls: undefined } }
+  });
+  await scrollHarness.executor.start();
+  await scrollHarness.executor.waitForIdle();
+
+  const scrollSnap = scrollHarness.executor.getSnapshot();
+  assert.equal(scrollSnap.status, EXEC_STATUS.COMPLETED);
+  assert.equal(scrollSnap.scroll.maxEmptyScrolls, 2);
+  assert.equal(scrollSnap.scroll.emptyScrollCount, 2, '应精确在连续 2 次空滚动后自动结束');
+
+  // B. 自定义 maxConsecutiveParseFailures = 2（构造 3 张缺职位名/公司名的异常卡片）
+  const badCards = [
+    { url: 'https://www.zhipin.com/job_detail/PF_01.html', domJobId: 'PF_01', title: '', company: '' },
+    { url: 'https://www.zhipin.com/job_detail/PF_02.html', domJobId: 'PF_02', title: '', company: '' },
+    { url: 'https://www.zhipin.com/job_detail/PF_03.html', domJobId: 'PF_03', title: '', company: '' }
+  ];
+  const parseHarness = await createExecutorTestHarness({
+    batches: [badCards],
+    execConfigOverrides: { maxConsecutiveParseFailures: 2 }
+  });
+  // 允许缺标题卡片进入右侧详情合并以测试连续解析失败计数
+  parseHarness.executor.adapter.verifyDetailMatchesCard = () => ({ matched: true, reason: '' });
+  await parseHarness.executor.start();
+  await parseHarness.executor.waitForIdle();
+
+  const parseSnap = parseHarness.executor.getSnapshot();
+  assert.equal(parseSnap.status, EXEC_STATUS.BLOCKED);
+  assert.equal(parseSnap.blocker?.kind, 'parse_failures');
+  assert.ok(parseSnap.blocker?.what?.includes('2'), `应在连续 2 次失败即熔断，实际：${parseSnap.blocker?.what}`);
+  assert.equal(parseSnap.counts.parseFailed, 2);
+});
+
+test('44. executor.js 4 项秒级超时/延时配置动态生效，且构造函数显式 timings 优先级最高', async () => {
+  const storage = createStorageAdapter(createMemoryStorageArea());
+  const controller = createBackgroundController({ storage });
+  await controller.handleMessage(createMessage(MSG.SAVE_PROFILE, makeBaseProfile()));
+  await controller.handleMessage(
+    createMessage(MSG.UPDATE_ONBOARDING, { riskAcknowledged: true, bossGreetingConfirmed: true })
+  );
+  await controller.handleMessage(
+    createMessage(MSG.SAVE_EXEC_CONFIG, {
+      masterEnabled: true,
+      cardSwitchDelaySec: 1.5,
+      detailSyncTimeoutSec: 8.2,
+      modalConfirmTimeoutSec: 9.5,
+      scrollWaitTimeoutSec: 6.4,
+      maxEmptyScrolls: 9,
+      maxConsecutiveParseFailures: 7
+    })
+  );
+
+  const dummyBridge = {
+    getStateSnapshot: () => controller.handleMessage(createMessage(MSG.GET_STATE_SNAPSHOT)),
+    getRecords: () => controller.handleMessage(createMessage(MSG.GET_RECORDS))
+  };
+  const dummyAdapter = {
+    detectPage: () => ({ pageType: PAGE_TYPES.JOB_SEARCH, loggedIn: true, supported: true, canAutoExec: true }),
+    detectRiskOrBlocker: () => ({ blocked: false }),
+    scanJobCards: () => [],
+    readRightDetail: () => null
+  };
+
+  // A. 未传显式 timings：6 项参数全部由 execConfig 动态驱动
+  const execDynamic = createAutoExecutor({ adapter: dummyAdapter, bridge: dummyBridge });
+  await execDynamic._refreshRemoteState();
+  const effDyn = execDynamic._getEffectiveTimings();
+  assert.equal(effDyn.cardSwitchDelayMs, 1500);
+  assert.equal(effDyn.detailSyncTimeoutMs, 8200);
+  assert.equal(effDyn.modalConfirmTimeoutMs, 9500);
+  assert.equal(effDyn.scrollWaitTimeoutMs, 6400);
+  assert.equal(effDyn.maxEmptyScrolls, 9);
+  assert.equal(effDyn.maxParseFailures, 7);
+
+  // B. 构造显式传入 timings：显式键优先于 execConfig，未传键仍由 execConfig 驱动
+  const execOverride = createAutoExecutor({
+    adapter: dummyAdapter,
+    bridge: dummyBridge,
+    timings: { cardSwitchDelayMs: 12, modalConfirmTimeoutMs: 55 }
+  });
+  await execOverride._refreshRemoteState();
+  const effOvr = execOverride._getEffectiveTimings();
+  assert.equal(effOvr.cardSwitchDelayMs, 12);
+  assert.equal(effOvr.modalConfirmTimeoutMs, 55);
+  assert.equal(effOvr.detailSyncTimeoutMs, 8200);
+  assert.equal(effOvr.scrollWaitTimeoutMs, 6400);
 });

@@ -50,7 +50,15 @@ export function createStorageAdapter(storageArea = null) {
     if (merged.maxSalaryK > 0 && merged.maxSalaryK < merged.minSalaryK) {
       merged.maxSalaryK = merged.minSalaryK;
     }
-    merged.experienceYears = clamp(merged.experienceYears, 0, 50, 0);
+    if (
+      merged.experienceYears === null ||
+      merged.experienceYears === undefined ||
+      merged.experienceYears === ''
+    ) {
+      merged.experienceYears = null;
+    } else {
+      merged.experienceYears = clamp(merged.experienceYears, 0, 50, 0);
+    }
     merged.allowRemote = Boolean(merged.allowRemote);
     merged.confirmed = Boolean(merged.confirmed);
     merged.version = Number(merged.version) || 0;
@@ -61,6 +69,10 @@ export function createStorageAdapter(storageArea = null) {
   function normalizeRules(raw = {}) {
     const base = deepClone(DEFAULT_RULES);
     const merged = {
+      enableBuiltinPositionAliases:
+        raw?.enableBuiltinPositionAliases !== undefined
+          ? Boolean(raw.enableBuiltinPositionAliases)
+          : base.enableBuiltinPositionAliases,
       weights: { ...base.weights, ...(raw?.weights || {}) },
       required: { ...base.required, ...(raw?.required || {}) },
       exclude: { ...base.exclude, ...(raw?.exclude || {}) },
@@ -95,38 +107,105 @@ export function createStorageAdapter(storageArea = null) {
     return merged;
   }
 
+  function clampInt(val, min, max, fallback) {
+    if (val === null || val === undefined || val === '') return fallback;
+    const num = Number(val);
+    if (!Number.isFinite(num)) return fallback;
+    return clamp(Math.round(num), min, max, fallback);
+  }
+
+  function clampOneDecimal(val, min, max, fallback) {
+    if (val === null || val === undefined || val === '') return fallback;
+    const num = Number(val);
+    if (!Number.isFinite(num)) return fallback;
+    const rounded = Math.round(clamp(num, min, max, fallback) * 10) / 10;
+    return clamp(rounded, min, max, fallback);
+  }
+
   /** 规范化执行配置并强制执行不可突破的硬限制 */
   function normalizeExecConfig(raw = {}) {
     const base = deepClone(DEFAULT_EXEC_CONFIG);
     const merged = { ...base, ...(raw || {}) };
 
-    merged.dailyLimit = clamp(
-      Math.round(Number(merged.dailyLimit)),
+    merged.dailyLimit = clampInt(
+      merged.dailyLimit,
       HARD_LIMITS.MIN_DAILY_LIMIT,
       HARD_LIMITS.MAX_DAILY_LIMIT,
       DEFAULT_EXEC_CONFIG.dailyLimit
     );
 
-    const minVal = Math.round(
-      clamp(
-        Number(merged.minIntervalSec),
-        HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC,
-        HARD_LIMITS.MAX_COOLDOWN_CEIL_SEC,
-        DEFAULT_EXEC_CONFIG.minIntervalSec
-      ) * 10
-    ) / 10;
-    const maxVal = Math.round(
-      clamp(
-        Number(merged.maxIntervalSec),
-        HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC,
-        HARD_LIMITS.MAX_COOLDOWN_CEIL_SEC,
-        DEFAULT_EXEC_CONFIG.maxIntervalSec
-      ) * 10
-    ) / 10;
+    if (
+      merged.sessionLimit === null ||
+      merged.sessionLimit === undefined ||
+      merged.sessionLimit === ''
+    ) {
+      merged.sessionLimit = DEFAULT_EXEC_CONFIG.sessionLimit;
+    } else {
+      const rawSessionLimit = Number(merged.sessionLimit);
+      merged.sessionLimit =
+        !Number.isFinite(rawSessionLimit) || rawSessionLimit <= 0
+          ? DEFAULT_EXEC_CONFIG.sessionLimit
+          : clamp(
+              Math.round(rawSessionLimit),
+              HARD_LIMITS.MIN_SESSION_LIMIT,
+              HARD_LIMITS.MAX_SESSION_LIMIT,
+              DEFAULT_EXEC_CONFIG.sessionLimit
+            );
+    }
+
+    const minVal = clampOneDecimal(
+      merged.minIntervalSec,
+      HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC,
+      HARD_LIMITS.MAX_COOLDOWN_CEIL_SEC,
+      DEFAULT_EXEC_CONFIG.minIntervalSec
+    );
+    const maxVal = clampOneDecimal(
+      merged.maxIntervalSec,
+      HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC,
+      HARD_LIMITS.MAX_COOLDOWN_CEIL_SEC,
+      DEFAULT_EXEC_CONFIG.maxIntervalSec
+    );
     merged.minIntervalSec = Math.min(minVal, maxVal);
     merged.maxIntervalSec = Math.max(minVal, maxVal);
 
-    merged.logRetentionDays = clamp(Math.round(Number(merged.logRetentionDays)), 1, 90, 14);
+    merged.maxEmptyScrolls = clampInt(
+      merged.maxEmptyScrolls,
+      HARD_LIMITS.MIN_EMPTY_SCROLLS,
+      HARD_LIMITS.MAX_EMPTY_SCROLLS,
+      DEFAULT_EXEC_CONFIG.maxEmptyScrolls
+    );
+    merged.maxConsecutiveParseFailures = clampInt(
+      merged.maxConsecutiveParseFailures,
+      HARD_LIMITS.MIN_PARSE_FAILURES,
+      HARD_LIMITS.MAX_PARSE_FAILURES,
+      DEFAULT_EXEC_CONFIG.maxConsecutiveParseFailures
+    );
+    merged.cardSwitchDelaySec = clampOneDecimal(
+      merged.cardSwitchDelaySec,
+      HARD_LIMITS.MIN_CARD_SWITCH_DELAY_SEC,
+      HARD_LIMITS.MAX_CARD_SWITCH_DELAY_SEC,
+      DEFAULT_EXEC_CONFIG.cardSwitchDelaySec
+    );
+    merged.detailSyncTimeoutSec = clampOneDecimal(
+      merged.detailSyncTimeoutSec,
+      HARD_LIMITS.MIN_DETAIL_SYNC_TIMEOUT_SEC,
+      HARD_LIMITS.MAX_DETAIL_SYNC_TIMEOUT_SEC,
+      DEFAULT_EXEC_CONFIG.detailSyncTimeoutSec
+    );
+    merged.modalConfirmTimeoutSec = clampOneDecimal(
+      merged.modalConfirmTimeoutSec,
+      HARD_LIMITS.MIN_MODAL_CONFIRM_TIMEOUT_SEC,
+      HARD_LIMITS.MAX_MODAL_CONFIRM_TIMEOUT_SEC,
+      DEFAULT_EXEC_CONFIG.modalConfirmTimeoutSec
+    );
+    merged.scrollWaitTimeoutSec = clampOneDecimal(
+      merged.scrollWaitTimeoutSec,
+      HARD_LIMITS.MIN_SCROLL_WAIT_TIMEOUT_SEC,
+      HARD_LIMITS.MAX_SCROLL_WAIT_TIMEOUT_SEC,
+      DEFAULT_EXEC_CONFIG.scrollWaitTimeoutSec
+    );
+
+    merged.logRetentionDays = clampInt(merged.logRetentionDays, 1, 90, 14);
     merged.riskAcknowledged = Boolean(merged.riskAcknowledged);
     merged.bossGreetingConfirmed = Boolean(merged.bossGreetingConfirmed);
     // 只有完成了风险确认和默认招呼语确认，总开关才允许为 true

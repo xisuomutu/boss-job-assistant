@@ -20,6 +20,7 @@
           <button type="button" class="btn btn-icon" id="btn-refresh-all" title="刷新当前页面与统计状态" aria-label="刷新状态">
             <span aria-hidden="true">↻</span>
           </button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btn-open-guide">使用说明</button>
           <button type="button" class="btn btn-ghost btn-xs" id="btn-open-options">规则设置</button>
         </div>
       </div>
@@ -111,7 +112,10 @@
         <div class="card">
           <div class="master-row">
             <div class="master-info">
-              <strong class="master-title">自动打招呼总开关</strong>
+              <div class="label-with-tip">
+                <strong class="master-title">自动打招呼总开关</strong>
+                <button type="button" class="help-tip" data-tip="控制是否允许扩展执行自动点击「立即沟通」。关闭时仅可只读扫描评分，绝不发送消息。例如：先关闭总开关扫描核验岗位分数，确认规则无误后再打开开关启动执行。" aria-label="自动打招呼总开关说明">?</button>
+              </div>
               <span class="master-sub" id="master-switch-hint">需完成首次风险确认与求职条件确认</span>
             </div>
             <label class="switch" aria-label="自动打招呼总开关">
@@ -216,45 +220,69 @@
 
         <form class="card form-stack" id="form-profile" novalidate>
           <div class="field">
-            <label class="field-label" for="pf-positions">目标岗位关键词 <span class="req-star">*</span></label>
+            <div class="label-with-tip">
+              <label class="field-label" for="pf-positions">目标岗位关键词 <span class="req-star">*</span></label>
+              <button type="button" class="help-tip" data-tip="必填至少 1 个岗位词，用逗号分隔，用于匹配职位标题与职责。例如：填「AI算法工程师, 大模型工程师」，会优先匹配标题含这些词的岗位。" aria-label="目标岗位关键词说明">?</button>
+            </div>
             <input type="text" class="input" id="pf-positions" placeholder="多个用逗号分隔，例如：AI算法工程师, 大模型工程师">
             <p class="field-hint">必填至少 1 个关键词，自动结合内置与自定义岗位别名词典匹配。</p>
           </div>
 
           <div class="field">
-            <label class="field-label" for="pf-cities">期望城市</label>
+            <div class="label-with-tip">
+              <label class="field-label" for="pf-cities">期望城市</label>
+              <button type="button" class="help-tip" data-tip="填写期望工作城市（逗号分隔），留空则不限制城市且该维度不拉低总分。例如：填「成都, 上海」，系统会自动把「成都·武侯区」归为成都并给满分。" aria-label="期望城市说明">?</button>
+            </div>
             <input type="text" class="input" id="pf-cities" placeholder="例如：成都, 上海, 北京（留空表示不限）">
           </div>
 
-          <label class="check-inline">
-            <input type="checkbox" id="pf-allow-remote">
-            <span>接受远程 / 居家办公岗位</span>
-          </label>
+          <div class="check-tip-row">
+            <label class="check-inline">
+              <input type="checkbox" id="pf-allow-remote">
+              <span>接受远程 / 居家办公岗位</span>
+            </label>
+            <button type="button" class="help-tip" data-tip="开启后，若岗位支持远程或居家办公，即使不在期望城市列表内也按高匹配计分。例如：期望城市填「成都」并勾选此项，看到北京的远程岗位仍可得 90 分。" aria-label="接受远程办公说明">?</button>
+          </div>
 
           <div class="field-row-2">
             <div class="field">
-              <label class="field-label" for="pf-min-salary">期望月薪最低 (K)</label>
+              <div class="label-with-tip">
+                <label class="field-label" for="pf-min-salary">期望月薪最低 (K)</label>
+                <button type="button" class="help-tip" data-tip="期望税前月薪下限（单位 K=千元），留空或 0 表示不限薪资。例如：填 20 表示期望 20K 起，岗位给 22-30K 得满分，15-18K 得低分。" aria-label="期望月薪最低说明">?</button>
+              </div>
               <input type="number" class="input" id="pf-min-salary" min="0" max="500" step="1" placeholder="如 20">
             </div>
             <div class="field">
-              <label class="field-label" for="pf-max-salary">期望月薪最高 (K)</label>
+              <div class="label-with-tip">
+                <label class="field-label" for="pf-max-salary">期望月薪最高 (K)</label>
+                <button type="button" class="help-tip" data-tip="期望月薪上限参考值（单位 K），须大于等于最低月薪，留空表示不设上限。例如：最低填 20、最高填 40，用于标定个人目标区间并校验排除底线不冲突。" aria-label="期望月薪最高说明">?</button>
+              </div>
               <input type="number" class="input" id="pf-max-salary" min="0" max="500" step="1" placeholder="如 40">
             </div>
           </div>
 
           <div class="field">
-            <label class="field-label" for="pf-skills">核心技能关键词</label>
+            <div class="label-with-tip">
+              <label class="field-label" for="pf-skills">核心技能关键词</label>
+              <button type="button" class="help-tip" data-tip="填写您擅长的核心技术或工具，按词边界精确匹配职位标题、标签与职责。例如：填「Python, PyTorch, RAG」，命中越多技能分越高，且填「Java」不会误中 JavaScript。" aria-label="核心技能关键词说明">?</button>
+            </div>
             <textarea class="textarea" id="pf-skills" rows="3" placeholder="例如：Python, PyTorch, LLM, RAG, Transformer, vLLM"></textarea>
             <p class="field-hint">支持词边界精确匹配，避免 Java 误中 JavaScript、C 误中 C++。</p>
           </div>
 
           <div class="field-row-2">
             <div class="field">
-              <label class="field-label" for="pf-experience">工作年限 (年)</label>
-              <input type="number" class="input" id="pf-experience" min="0" max="50" step="1" placeholder="0 表示不限/应届">
+              <div class="label-with-tip">
+                <label class="field-label" for="pf-experience">工作年限 (年)</label>
+                <button type="button" class="help-tip" data-tip="填写您的实际工作年限，留空表示暂不限制该维度，应届生可填 0。例如：填 3，则「1-3年」「经验不限」岗位满分，「5-10年」岗位会阶梯扣分。" aria-label="工作年限说明">?</button>
+              </div>
+              <input type="number" class="input" id="pf-experience" min="0" max="50" step="1" placeholder="留空表示不限，应届填 0">
             </div>
             <div class="field">
-              <label class="field-label" for="pf-education">本人学历</label>
+              <div class="label-with-tip">
+                <label class="field-label" for="pf-education">本人学历</label>
+                <button type="button" class="help-tip" data-tip="选择您的最高学历，选「不限」则不限制学历维度。例如：选「硕士」，遇到要求本科或学历不限的岗位均得满分，要求博士的岗位会扣分。" aria-label="本人学历说明">?</button>
+              </div>
               <select class="select" id="pf-education">
                 <option value="unlimited">不限</option>
                 <option value="high_school">高中</option>
@@ -268,7 +296,10 @@
           </div>
 
           <div class="field">
-            <label class="field-label" for="pf-note">个人备注（仅本地备忘）</label>
+            <div class="label-with-tip">
+              <label class="field-label" for="pf-note">个人备注（仅本地备忘）</label>
+              <button type="button" class="help-tip" data-tip="仅保存在本机供自己查阅备忘，不参与打分、绝不发给 BOSS 或 HR。例如：可记「优先考虑双休、不加班、有大模型推理落地团队」。" aria-label="个人备注说明">?</button>
+            </div>
             <textarea class="textarea" id="pf-note" rows="2" placeholder="记录求职偏好备忘，绝不发送给平台或他人"></textarea>
           </div>
 
@@ -383,6 +414,56 @@
         </div>
       </section>
     </main>
+
+    <!-- 使用说明弹窗 -->
+    <div class="guide-modal-backdrop" id="guide-modal" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title" hidden>
+      <div class="guide-modal-card">
+        <div class="guide-modal-head">
+          <h2 class="guide-modal-title" id="guide-modal-title">使用说明与配置指南</h2>
+          <button type="button" class="btn btn-icon" id="btn-close-guide" aria-label="关闭使用说明">×</button>
+        </div>
+        <div class="guide-modal-body">
+          <section class="guide-sec">
+            <h3>一、4 步快速上手</h3>
+            <ol class="guide-steps">
+              <li><strong>设置 BOSS 默认招呼语</strong>：先在 BOSS 直聘网页端【消息通知 → 设置招呼语】开启并选好默认招呼语（插件只点「立即沟通」，自动发出该招呼语）。</li>
+              <li><strong>填写求职条件</strong>：切到侧边栏 <strong>「求职条件」</strong> 填好目标岗位关键词（必填）等条件，点击 <strong>「保存并确认生效」</strong>。</li>
+              <li><strong>解锁并开启总开关</strong>：在侧边栏顶部完成首次风险与默认招呼语双勾选确认，打开 <strong>「自动打招呼总开关」</strong>。</li>
+              <li><strong>扫描并开始执行</strong>：打开 BOSS 职位列表页，建议先点 <strong>「扫描当前页」</strong> 查看匹配得分，再点 <strong>「开始执行」</strong>（运行期间请保持页面前台可见与侧边栏开启）。</li>
+            </ol>
+          </section>
+
+          <section class="guide-sec">
+            <h3>二、详细配置在哪里设置？</h3>
+            <ul class="guide-list">
+              <li><strong>日常求职条件（当前侧边栏）</strong>：在 <strong>「求职条件」</strong> Tab 修改目标岗位、城市、薪资、技能、年限与学历；未填写的维度不会参与打分。</li>
+              <li><strong>全部详细规则与限额（点右上角「规则设置」）</strong>：会打开独立的 <strong>Options 规则设置大页面</strong>，支持配置：
+                <br>• 6 维评分权重、候选/自动沟通最低分与详情完整度阈值；
+                <br>• 必需项开关（默认必须命中目标岗位）与硬性排除规则（默认排除兼职/实习/外包）；
+                <br>• 内置岗位同义词展开开关与自定义岗位/技能/城市别名；
+                <br>• 每日最大沟通数（默认 300）、40.0~80.0s 随机冷却间隔；
+                <br>• 折叠区 <strong>「高级执行参数」</strong>：本次执行沟通上限（默认 150，范围 1~150）、连续空滚动停止次数、切卡间隔、连续解析失败阈值与 3 项弱网超时；
+                <br>• 全量数据备份导出/导入，以及运行日志与去重台账分离清理。
+              </li>
+              <li><strong>不会填某项参数？</strong>把鼠标移到任意设置项旁边的 <strong><code>?</code></strong> 问号上，即可查看详细解释与举例。</li>
+            </ul>
+          </section>
+
+          <section class="guide-sec">
+            <h3>三、回复率、安全保护与排查日志</h3>
+            <ul class="guide-list">
+              <li><strong>看回复率</strong>：日常访问 BOSS 聊天页自动只读识别 HR 回复，也可在 <strong>「台账与回复率」</strong> 手动标记「已回复 / 约面试 / 不合适」。</li>
+              <li><strong>自动保护</strong>：切标签页、关侧边栏、遇验证码/沟通上限/危险投递按钮均会立即自动暂停，绝不盲发。</li>
+              <li><strong>问题反馈</strong>：全程无需在 BOSS 页按 <code>F12</code>；切到 <strong>「运行日志」→ 点「导出 JSON」</strong>，文件会自动归档到 <code>下载/boss-job-assistant-logs/</code> 目录。</li>
+            </ul>
+          </section>
+        </div>
+        <div class="guide-modal-foot">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-guide-goto-options">前往详细规则设置</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-guide-ok">我知道了</button>
+        </div>
+      </div>
+    </div>
 
     <!-- 轻提示容器 -->
     <div class="toast-container" id="toast-container" aria-live="polite"></div>

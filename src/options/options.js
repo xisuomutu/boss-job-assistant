@@ -66,6 +66,7 @@ const els = {
   excWorkModes: document.getElementById('exc-work-modes'),
 
   // 自定义别名
+  ruleBuiltinPosAliases: document.getElementById('rule-builtin-pos-aliases'),
   aliasPositions: document.getElementById('alias-positions'),
   aliasSkills: document.getElementById('alias-skills'),
   aliasCities: document.getElementById('alias-cities'),
@@ -82,6 +83,13 @@ const els = {
   cfgAutoDetectReplies: document.getElementById('cfg-auto-detect-replies'),
   cfgLogRetention: document.getElementById('cfg-log-retention'),
   cfgAccountNote: document.getElementById('cfg-account-note'),
+  cfgSessionLimit: document.getElementById('cfg-session-limit'),
+  cfgMaxEmptyScrolls: document.getElementById('cfg-max-empty-scrolls'),
+  cfgCardSwitchDelay: document.getElementById('cfg-card-switch-delay'),
+  cfgMaxParseFailures: document.getElementById('cfg-max-parse-failures'),
+  cfgDetailSyncTimeout: document.getElementById('cfg-detail-sync-timeout'),
+  cfgModalConfirmTimeout: document.getElementById('cfg-modal-confirm-timeout'),
+  cfgScrollWaitTimeout: document.getElementById('cfg-scroll-wait-timeout'),
   cfgOnboardingStatus: document.getElementById('cfg-onboarding-status'),
   btnSaveExec: document.getElementById('btn-save-exec'),
 
@@ -103,6 +111,7 @@ const els = {
 const state = {
   profile: { ...DEFAULT_PROFILE },
   rules: {
+    enableBuiltinPositionAliases: DEFAULT_RULES.enableBuiltinPositionAliases,
     weights: { ...DEFAULT_RULES.weights },
     required: { ...DEFAULT_RULES.required, skills: [] },
     exclude: { ...DEFAULT_RULES.exclude, manualJobIds: [] },
@@ -223,9 +232,28 @@ function renderRulesToForm(rules) {
   els.excWorkModes.value = (exc.workModes || []).join(', ');
 
   const aliases = rules?.customAliases || {};
+  els.ruleBuiltinPosAliases.checked = rules?.enableBuiltinPositionAliases !== false;
   els.aliasPositions.value = formatAliasMap(aliases.positions);
   els.aliasSkills.value = formatAliasMap(aliases.skills);
   els.aliasCities.value = formatAliasMap(aliases.cities);
+}
+
+function clampTenths(value, min, max, fallback) {
+  return Math.round(clamp(value, min, max, fallback) * 10) / 10;
+}
+
+function normalizeSessionLimitInput(raw) {
+  if (raw === null || raw === undefined) return DEFAULT_EXEC_CONFIG.sessionLimit;
+  const text = String(raw).trim();
+  if (!text) return DEFAULT_EXEC_CONFIG.sessionLimit;
+  const num = Number(text);
+  if (!Number.isFinite(num) || num <= 0) return DEFAULT_EXEC_CONFIG.sessionLimit;
+  return clamp(
+    Math.round(num),
+    HARD_LIMITS.MIN_SESSION_LIMIT,
+    HARD_LIMITS.MAX_SESSION_LIMIT,
+    DEFAULT_EXEC_CONFIG.sessionLimit
+  );
 }
 
 function renderExecConfigToForm(cfg) {
@@ -235,24 +263,56 @@ function renderExecConfigToForm(cfg) {
     HARD_LIMITS.MAX_DAILY_LIMIT,
     DEFAULT_EXEC_CONFIG.dailyLimit
   );
-  const minSec =
-    Math.round(
-      clamp(
-        Number(cfg?.minIntervalSec ?? DEFAULT_EXEC_CONFIG.minIntervalSec),
-        HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC,
-        HARD_LIMITS.MAX_COOLDOWN_CEIL_SEC,
-        DEFAULT_EXEC_CONFIG.minIntervalSec
-      ) * 10
-    ) / 10;
-  const maxSec =
-    Math.round(
-      clamp(
-        Number(cfg?.maxIntervalSec ?? DEFAULT_EXEC_CONFIG.maxIntervalSec),
-        HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC,
-        HARD_LIMITS.MAX_COOLDOWN_CEIL_SEC,
-        DEFAULT_EXEC_CONFIG.maxIntervalSec
-      ) * 10
-    ) / 10;
+  const minSec = clampTenths(
+    Number(cfg?.minIntervalSec ?? DEFAULT_EXEC_CONFIG.minIntervalSec),
+    HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC,
+    HARD_LIMITS.MAX_COOLDOWN_CEIL_SEC,
+    DEFAULT_EXEC_CONFIG.minIntervalSec
+  );
+  const maxSec = clampTenths(
+    Number(cfg?.maxIntervalSec ?? DEFAULT_EXEC_CONFIG.maxIntervalSec),
+    HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC,
+    HARD_LIMITS.MAX_COOLDOWN_CEIL_SEC,
+    DEFAULT_EXEC_CONFIG.maxIntervalSec
+  );
+
+  const sessionLimit = normalizeSessionLimitInput(cfg?.sessionLimit);
+  const maxEmptyScrolls = clamp(
+    Math.round(Number(cfg?.maxEmptyScrolls ?? DEFAULT_EXEC_CONFIG.maxEmptyScrolls)),
+    HARD_LIMITS.MIN_EMPTY_SCROLLS,
+    HARD_LIMITS.MAX_EMPTY_SCROLLS,
+    DEFAULT_EXEC_CONFIG.maxEmptyScrolls
+  );
+  const cardSwitchDelaySec = clampTenths(
+    Number(cfg?.cardSwitchDelaySec ?? DEFAULT_EXEC_CONFIG.cardSwitchDelaySec),
+    HARD_LIMITS.MIN_CARD_SWITCH_DELAY_SEC,
+    HARD_LIMITS.MAX_CARD_SWITCH_DELAY_SEC,
+    DEFAULT_EXEC_CONFIG.cardSwitchDelaySec
+  );
+  const maxParseFailures = clamp(
+    Math.round(Number(cfg?.maxConsecutiveParseFailures ?? DEFAULT_EXEC_CONFIG.maxConsecutiveParseFailures)),
+    HARD_LIMITS.MIN_PARSE_FAILURES,
+    HARD_LIMITS.MAX_PARSE_FAILURES,
+    DEFAULT_EXEC_CONFIG.maxConsecutiveParseFailures
+  );
+  const detailSyncTimeoutSec = clampTenths(
+    Number(cfg?.detailSyncTimeoutSec ?? DEFAULT_EXEC_CONFIG.detailSyncTimeoutSec),
+    HARD_LIMITS.MIN_DETAIL_SYNC_TIMEOUT_SEC,
+    HARD_LIMITS.MAX_DETAIL_SYNC_TIMEOUT_SEC,
+    DEFAULT_EXEC_CONFIG.detailSyncTimeoutSec
+  );
+  const modalConfirmTimeoutSec = clampTenths(
+    Number(cfg?.modalConfirmTimeoutSec ?? DEFAULT_EXEC_CONFIG.modalConfirmTimeoutSec),
+    HARD_LIMITS.MIN_MODAL_CONFIRM_TIMEOUT_SEC,
+    HARD_LIMITS.MAX_MODAL_CONFIRM_TIMEOUT_SEC,
+    DEFAULT_EXEC_CONFIG.modalConfirmTimeoutSec
+  );
+  const scrollWaitTimeoutSec = clampTenths(
+    Number(cfg?.scrollWaitTimeoutSec ?? DEFAULT_EXEC_CONFIG.scrollWaitTimeoutSec),
+    HARD_LIMITS.MIN_SCROLL_WAIT_TIMEOUT_SEC,
+    HARD_LIMITS.MAX_SCROLL_WAIT_TIMEOUT_SEC,
+    DEFAULT_EXEC_CONFIG.scrollWaitTimeoutSec
+  );
 
   els.cfgDailyLimit.value = String(daily);
   els.cfgMinInterval.value = Math.min(minSec, maxSec).toFixed(1);
@@ -266,6 +326,14 @@ function renderExecConfigToForm(cfg) {
     clamp(Math.round(Number(cfg?.logRetentionDays ?? 14)), 1, 90, 14)
   );
   els.cfgAccountNote.value = String(cfg?.accountNote || '');
+
+  els.cfgSessionLimit.value = String(sessionLimit);
+  els.cfgMaxEmptyScrolls.value = String(maxEmptyScrolls);
+  els.cfgCardSwitchDelay.value = cardSwitchDelaySec.toFixed(1);
+  els.cfgMaxParseFailures.value = String(maxParseFailures);
+  els.cfgDetailSyncTimeout.value = detailSyncTimeoutSec.toFixed(1);
+  els.cfgModalConfirmTimeout.value = modalConfirmTimeoutSec.toFixed(1);
+  els.cfgScrollWaitTimeout.value = scrollWaitTimeoutSec.toFixed(1);
 }
 
 function readCandidateRulesFromForm() {
@@ -276,6 +344,7 @@ function readCandidateRulesFromForm() {
   }
 
   return {
+    enableBuiltinPositionAliases: els.ruleBuiltinPosAliases.checked,
     weights,
     required: {
       position: els.reqPosition.checked,
@@ -412,50 +481,126 @@ async function handleSaveRules() {
   }
 }
 
-async function handleSaveExecConfig() {
-  const rawDaily = Number(els.cfgDailyLimit.value);
-  const rawMin = Number(els.cfgMinInterval.value);
-  const rawMax = Number(els.cfgMaxInterval.value);
-  const rawRetention = Number(els.cfgLogRetention.value);
+function readOptionalNumber(inputEl) {
+  const raw = String(inputEl?.value ?? '').trim();
+  if (!raw) return null;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : NaN;
+}
 
-  const clampedDaily = clamp(
-    Math.round(rawDaily),
+function clampIntOrDefault(raw, min, max, fallback) {
+  if (raw === null || raw === undefined || !Number.isFinite(raw)) return fallback;
+  return clamp(Math.round(raw), min, max, fallback);
+}
+
+async function handleSaveExecConfig() {
+  const rawDaily = readOptionalNumber(els.cfgDailyLimit);
+  const rawMin = readOptionalNumber(els.cfgMinInterval);
+  const rawMax = readOptionalNumber(els.cfgMaxInterval);
+  const rawRetention = readOptionalNumber(els.cfgLogRetention);
+
+  const rawSessionText = els.cfgSessionLimit.value.trim();
+  const rawSessionNum = rawSessionText === '' ? null : Number(rawSessionText);
+  const rawEmptyScrolls = readOptionalNumber(els.cfgMaxEmptyScrolls);
+  const rawCardDelay = readOptionalNumber(els.cfgCardSwitchDelay);
+  const rawParseFailures = readOptionalNumber(els.cfgMaxParseFailures);
+  const rawDetailTimeout = readOptionalNumber(els.cfgDetailSyncTimeout);
+  const rawModalTimeout = readOptionalNumber(els.cfgModalConfirmTimeout);
+  const rawScrollTimeout = readOptionalNumber(els.cfgScrollWaitTimeout);
+
+  const clampedDaily = clampIntOrDefault(
+    rawDaily,
     HARD_LIMITS.MIN_DAILY_LIMIT,
     HARD_LIMITS.MAX_DAILY_LIMIT,
     DEFAULT_EXEC_CONFIG.dailyLimit
   );
-  const clampedMinA =
-    Math.round(
-      clamp(
-        rawMin,
-        HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC,
-        HARD_LIMITS.MAX_COOLDOWN_CEIL_SEC,
-        DEFAULT_EXEC_CONFIG.minIntervalSec
-      ) * 10
-    ) / 10;
-  const clampedMaxA =
-    Math.round(
-      clamp(
-        rawMax,
-        HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC,
-        HARD_LIMITS.MAX_COOLDOWN_CEIL_SEC,
-        DEFAULT_EXEC_CONFIG.maxIntervalSec
-      ) * 10
-    ) / 10;
+  const clampedMinA = clampTenths(
+    rawMin,
+    HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC,
+    HARD_LIMITS.MAX_COOLDOWN_CEIL_SEC,
+    DEFAULT_EXEC_CONFIG.minIntervalSec
+  );
+  const clampedMaxA = clampTenths(
+    rawMax,
+    HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC,
+    HARD_LIMITS.MAX_COOLDOWN_CEIL_SEC,
+    DEFAULT_EXEC_CONFIG.maxIntervalSec
+  );
   const finalMin = Math.min(clampedMinA, clampedMaxA);
   const finalMax = Math.max(clampedMinA, clampedMaxA);
-  const clampedRetention = clamp(Math.round(rawRetention), 1, 90, 14);
+  const clampedRetention = clampIntOrDefault(rawRetention, 1, 90, 14);
+
+  const clampedSessionLimit = normalizeSessionLimitInput(rawSessionText);
+  const clampedEmptyScrolls = clampIntOrDefault(
+    rawEmptyScrolls,
+    HARD_LIMITS.MIN_EMPTY_SCROLLS,
+    HARD_LIMITS.MAX_EMPTY_SCROLLS,
+    DEFAULT_EXEC_CONFIG.maxEmptyScrolls
+  );
+  const clampedCardDelay = clampTenths(
+    rawCardDelay,
+    HARD_LIMITS.MIN_CARD_SWITCH_DELAY_SEC,
+    HARD_LIMITS.MAX_CARD_SWITCH_DELAY_SEC,
+    DEFAULT_EXEC_CONFIG.cardSwitchDelaySec
+  );
+  const clampedParseFailures = clampIntOrDefault(
+    rawParseFailures,
+    HARD_LIMITS.MIN_PARSE_FAILURES,
+    HARD_LIMITS.MAX_PARSE_FAILURES,
+    DEFAULT_EXEC_CONFIG.maxConsecutiveParseFailures
+  );
+  const clampedDetailTimeout = clampTenths(
+    rawDetailTimeout,
+    HARD_LIMITS.MIN_DETAIL_SYNC_TIMEOUT_SEC,
+    HARD_LIMITS.MAX_DETAIL_SYNC_TIMEOUT_SEC,
+    DEFAULT_EXEC_CONFIG.detailSyncTimeoutSec
+  );
+  const clampedModalTimeout = clampTenths(
+    rawModalTimeout,
+    HARD_LIMITS.MIN_MODAL_CONFIRM_TIMEOUT_SEC,
+    HARD_LIMITS.MAX_MODAL_CONFIRM_TIMEOUT_SEC,
+    DEFAULT_EXEC_CONFIG.modalConfirmTimeoutSec
+  );
+  const clampedScrollTimeout = clampTenths(
+    rawScrollTimeout,
+    HARD_LIMITS.MIN_SCROLL_WAIT_TIMEOUT_SEC,
+    HARD_LIMITS.MAX_SCROLL_WAIT_TIMEOUT_SEC,
+    DEFAULT_EXEC_CONFIG.scrollWaitTimeoutSec
+  );
+
+  const sessionAdjusted =
+    rawSessionText !== '' &&
+    (!Number.isFinite(rawSessionNum) || clampedSessionLimit !== rawSessionNum);
+
+  const isTenthsChanged = (raw, finalVal) =>
+    raw !== null && (!Number.isFinite(raw) || Math.round(raw * 10) / 10 !== finalVal);
+  const isIntChanged = (raw, finalVal) =>
+    raw !== null && (!Number.isFinite(raw) || raw !== finalVal);
 
   const adjusted =
-    clampedDaily !== rawDaily ||
-    finalMin !== Math.round(rawMin * 10) / 10 ||
-    finalMax !== Math.round(rawMax * 10) / 10 ||
-    clampedRetention !== rawRetention;
+    isIntChanged(rawDaily, clampedDaily) ||
+    isTenthsChanged(rawMin, finalMin) ||
+    isTenthsChanged(rawMax, finalMax) ||
+    isIntChanged(rawRetention, clampedRetention) ||
+    sessionAdjusted ||
+    isIntChanged(rawEmptyScrolls, clampedEmptyScrolls) ||
+    isTenthsChanged(rawCardDelay, clampedCardDelay) ||
+    isIntChanged(rawParseFailures, clampedParseFailures) ||
+    isTenthsChanged(rawDetailTimeout, clampedDetailTimeout) ||
+    isTenthsChanged(rawModalTimeout, clampedModalTimeout) ||
+    isTenthsChanged(rawScrollTimeout, clampedScrollTimeout);
 
   const payload = {
     dailyLimit: clampedDaily,
+    sessionLimit: clampedSessionLimit,
     minIntervalSec: finalMin,
     maxIntervalSec: finalMax,
+    maxEmptyScrolls: clampedEmptyScrolls,
+    cardSwitchDelaySec: clampedCardDelay,
+    maxConsecutiveParseFailures: clampedParseFailures,
+    detailSyncTimeoutSec: clampedDetailTimeout,
+    modalConfirmTimeoutSec: clampedModalTimeout,
+    scrollWaitTimeoutSec: clampedScrollTimeout,
     onlyCompleteJobs: els.cfgOnlyComplete.checked,
     stopOnFailure: els.cfgStopOnFailure.checked,
     confirmBeforeStart: els.cfgConfirmBeforeStart.checked,
@@ -479,7 +624,7 @@ async function handleSaveExecConfig() {
 
     showToast(
       adjusted
-        ? `执行配置已保存（超限值已按安全护栏自动钳位为 ${state.execConfig.dailyLimit} 次/日，${state.execConfig.minIntervalSec.toFixed(1)}~${state.execConfig.maxIntervalSec.toFixed(1)}s）`
+        ? '执行配置已保存（超范围参数已按安全护栏自动钳位并回写输入框）'
         : '执行配置已保存并生效',
       adjusted ? 'warn' : 'ok'
     );
@@ -614,6 +759,7 @@ function bindEvents() {
     els.excCities,
     els.excMinSalary,
     els.excWorkModes,
+    els.ruleBuiltinPosAliases,
     els.aliasPositions,
     els.aliasSkills,
     els.aliasCities
@@ -691,7 +837,132 @@ function attachOptionsErrorLogger() {
   });
 }
 
+function initHelpTooltips() {
+  const popover = document.createElement('div');
+  popover.className = 'help-tooltip-popover';
+  popover.setAttribute('role', 'tooltip');
+  popover.hidden = true;
+  document.body.appendChild(popover);
+
+  let activeTrigger = null;
+
+  function positionPopover(trigger) {
+    const tipText = trigger?.dataset?.tip || '';
+    if (!tipText) {
+      hidePopover();
+      return;
+    }
+    popover.textContent = tipText;
+    popover.style.visibility = 'hidden';
+    popover.hidden = false;
+
+    const triggerRect = trigger.getBoundingClientRect();
+    const tipRect = popover.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const pad = 8;
+    const gap = 8;
+
+    let top = triggerRect.top - tipRect.height - gap;
+    if (top < pad) {
+      top = triggerRect.bottom + gap;
+    }
+    top = clamp(top, pad, Math.max(pad, vh - tipRect.height - pad), pad);
+
+    let left = triggerRect.left + triggerRect.width / 2 - tipRect.width / 2;
+    left = clamp(left, pad, Math.max(pad, vw - tipRect.width - pad), pad);
+
+    popover.style.left = `${Math.round(left)}px`;
+    popover.style.top = `${Math.round(top)}px`;
+    popover.style.visibility = 'visible';
+  }
+
+  function showPopover(trigger) {
+    activeTrigger = trigger;
+    positionPopover(trigger);
+  }
+
+  function hidePopover() {
+    activeTrigger = null;
+    popover.hidden = true;
+    popover.textContent = '';
+  }
+
+  document.addEventListener('mouseover', (event) => {
+    const trigger = event.target?.closest?.('.help-tip[data-tip]');
+    if (trigger && trigger !== activeTrigger) {
+      showPopover(trigger);
+    }
+  });
+
+  document.addEventListener('mouseout', (event) => {
+    if (!activeTrigger) return;
+    const fromTrigger = event.target?.closest?.('.help-tip[data-tip]');
+    if (!fromTrigger || fromTrigger !== activeTrigger) return;
+    const toTrigger = event.relatedTarget?.closest?.('.help-tip[data-tip]');
+    if (toTrigger === activeTrigger) return;
+    if (document.activeElement !== activeTrigger) {
+      hidePopover();
+    }
+  });
+
+  document.addEventListener('focusin', (event) => {
+    const trigger = event.target?.closest?.('.help-tip[data-tip]');
+    if (trigger) {
+      showPopover(trigger);
+    }
+  });
+
+  document.addEventListener('focusout', (event) => {
+    if (!activeTrigger) return;
+    const fromTrigger = event.target?.closest?.('.help-tip[data-tip]');
+    if (fromTrigger === activeTrigger) {
+      hidePopover();
+    }
+  });
+
+  document.addEventListener('click', (event) => {
+    const trigger = event.target?.closest?.('.help-tip[data-tip]');
+    if (trigger) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (activeTrigger === trigger && !popover.hidden) {
+        hidePopover();
+      } else {
+        showPopover(trigger);
+      }
+      return;
+    }
+    if (activeTrigger) {
+      hidePopover();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && activeTrigger) {
+      hidePopover();
+    }
+  });
+
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (activeTrigger && !popover.hidden) {
+        positionPopover(activeTrigger);
+      }
+    },
+    true
+  );
+
+  window.addEventListener('resize', () => {
+    if (activeTrigger && !popover.hidden) {
+      positionPopover(activeTrigger);
+    }
+  });
+}
+
 attachOptionsErrorLogger();
+initHelpTooltips();
 renderVersion();
 bindEvents();
 loadAllSettings();

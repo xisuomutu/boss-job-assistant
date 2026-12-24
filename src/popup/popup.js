@@ -21,7 +21,12 @@ const els = {
   onboardingWarn: document.getElementById('pop-onboarding-warn'),
   feedback: document.getElementById('pop-feedback'),
   btnOpenSidePanel: document.getElementById('btn-open-sidepanel'),
-  btnOpenOptions: document.getElementById('btn-open-options')
+  btnOpenOptions: document.getElementById('btn-open-options'),
+  btnOpenGuide: document.getElementById('btn-open-guide'),
+  guideModal: document.getElementById('pop-guide-modal'),
+  btnCloseGuide: document.getElementById('btn-close-guide'),
+  btnGuideOk: document.getElementById('btn-guide-ok'),
+  btnGuideOptions: document.getElementById('btn-guide-options')
 };
 
 const state = {
@@ -169,6 +174,27 @@ function bindEvents() {
   els.masterToggle.addEventListener('change', handleMasterToggleChange);
   els.btnOpenSidePanel.addEventListener('click', handleOpenSidePanel);
   els.btnOpenOptions.addEventListener('click', handleOpenOptions);
+
+  const closeGuide = () => {
+    if (els.guideModal) els.guideModal.hidden = true;
+  };
+  els.btnOpenGuide?.addEventListener('click', () => {
+    if (els.guideModal) els.guideModal.hidden = false;
+  });
+  els.btnCloseGuide?.addEventListener('click', closeGuide);
+  els.btnGuideOk?.addEventListener('click', closeGuide);
+  els.btnGuideOptions?.addEventListener('click', () => {
+    closeGuide();
+    handleOpenOptions();
+  });
+  els.guideModal?.addEventListener('click', (event) => {
+    if (event.target === els.guideModal) closeGuide();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && els.guideModal && !els.guideModal.hidden) {
+      closeGuide();
+    }
+  });
 
   if (chrome.runtime?.onMessage?.addListener) {
     chrome.runtime.onMessage.addListener((message) => {

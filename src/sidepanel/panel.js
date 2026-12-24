@@ -173,6 +173,13 @@ const els = {
   logsCount: document.getElementById('logs-count'),
   logsList: document.getElementById('logs-list'),
 
+  // 使用说明弹窗
+  btnOpenGuide: document.getElementById('btn-open-guide'),
+  guideModal: document.getElementById('guide-modal'),
+  btnCloseGuide: document.getElementById('btn-close-guide'),
+  btnGuideOk: document.getElementById('btn-guide-ok'),
+  btnGuideGotoOptions: document.getElementById('btn-guide-goto-options'),
+
   toastContainer: document.getElementById('toast-container')
 };
 
@@ -578,7 +585,12 @@ function renderJobResultsList() {
       const dimCells = Object.entries(DIMENSION_LABELS)
         .map(([k, label]) => {
           const d = dims[k];
-          const val = d && typeof d.rawScore === 'number' ? String(Math.round(d.rawScore)) : '-';
+          const val =
+            d && d.configured === false
+              ? '不限'
+              : d && typeof d.rawScore === 'number'
+                ? String(Math.round(d.rawScore))
+                : '-';
           return `<div class="dim-cell"><span>${escapeHtml(label)}</span><strong>${escapeHtml(val)}</strong></div>`;
         })
         .join('');
@@ -657,7 +669,10 @@ function renderProfileForm(profile, forceOverwrite = false) {
   els.pfMinSalary.value = p.minSalaryK > 0 ? String(p.minSalaryK) : '';
   els.pfMaxSalary.value = p.maxSalaryK > 0 ? String(p.maxSalaryK) : '';
   els.pfSkills.value = (p.skills || []).join(', ');
-  els.pfExperience.value = p.experienceYears > 0 ? String(p.experienceYears) : '0';
+  els.pfExperience.value =
+    p.experienceYears !== null && p.experienceYears !== undefined && p.experienceYears !== ''
+      ? String(p.experienceYears)
+      : '';
   els.pfEducation.value = p.education || 'unlimited';
   els.pfNote.value = p.notes || '';
   setProfileDirty(false);
@@ -708,7 +723,10 @@ async function handleSaveProfile(event) {
     minSalaryK,
     maxSalaryK,
     skills: parseKeywordList(els.pfSkills.value),
-    experienceYears: clamp(Number(els.pfExperience.value || 0), 0, 50, 0),
+    experienceYears:
+      els.pfExperience.value.trim() === ''
+        ? null
+        : clamp(Number(els.pfExperience.value), 0, 50, 0),
     education: els.pfEducation.value || 'unlimited',
     notes: cleanText(els.pfNote.value).slice(0, 500),
     confirmed: true
@@ -1414,7 +1432,11 @@ function handleStartClick() {
     const today = state.stats?.today || {};
     const greeted = Number(today.greetedCount || 0);
     const limit = Number(today.dailyLimit || state.execConfig.dailyLimit || HARD_LIMITS.MAX_DAILY_LIMIT);
-    els.startConfirmText.textContent = `确认启动受监督自动打招呼？今日已沟通 ${greeted}/${limit}，随机冷却 ${Number(state.execConfig.minIntervalSec).toFixed(1)}~${Number(state.execConfig.maxIntervalSec).toFixed(1)}s。执行期间请保持页面可见与侧边栏开启。`;
+    const sessionLimitText =
+      Number.isInteger(state.execConfig.sessionLimit) && state.execConfig.sessionLimit > 0
+        ? `，单次上限 ${state.execConfig.sessionLimit} 次`
+        : '';
+    els.startConfirmText.textContent = `确认启动受监督自动打招呼？今日已沟通 ${greeted}/${limit}${sessionLimitText}，随机冷却 ${Number(state.execConfig.minIntervalSec).toFixed(1)}~${Number(state.execConfig.maxIntervalSec).toFixed(1)}s。执行期间请保持页面可见与侧边栏开启。`;
     els.startConfirmBox.hidden = false;
     return;
   }
@@ -1550,6 +1572,26 @@ const debouncedLoadRecords = debounce(() => {
 
 function bindEvents() {
   // 顶部操作
+  els.btnOpenGuide?.addEventListener('click', () => {
+    if (els.guideModal) els.guideModal.hidden = false;
+  });
+  const closeGuideModal = () => {
+    if (els.guideModal) els.guideModal.hidden = true;
+  };
+  els.btnCloseGuide?.addEventListener('click', closeGuideModal);
+  els.btnGuideOk?.addEventListener('click', closeGuideModal);
+  els.btnGuideGotoOptions?.addEventListener('click', () => {
+    closeGuideModal();
+    chrome.runtime?.openOptionsPage?.();
+  });
+  els.guideModal?.addEventListener('click', (event) => {
+    if (event.target === els.guideModal) closeGuideModal();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && els.guideModal && !els.guideModal.hidden) {
+      closeGuideModal();
+    }
+  });
   els.btnOpenOptions.addEventListener('click', () => {
     chrome.runtime?.openOptionsPage?.();
   });
@@ -1698,8 +1740,133 @@ function attachUiErrorLogger() {
   });
 }
 
+function initHelpTooltips() {
+  const popover = document.createElement('div');
+  popover.className = 'help-tooltip-popover';
+  popover.setAttribute('role', 'tooltip');
+  popover.hidden = true;
+  document.body.appendChild(popover);
+
+  let activeTrigger = null;
+
+  function positionPopover(trigger) {
+    const tipText = trigger?.dataset?.tip || '';
+    if (!tipText) {
+      hidePopover();
+      return;
+    }
+    popover.textContent = tipText;
+    popover.style.visibility = 'hidden';
+    popover.hidden = false;
+
+    const triggerRect = trigger.getBoundingClientRect();
+    const tipRect = popover.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const pad = 8;
+    const gap = 8;
+
+    let top = triggerRect.top - tipRect.height - gap;
+    if (top < pad) {
+      top = triggerRect.bottom + gap;
+    }
+    top = clamp(top, pad, Math.max(pad, vh - tipRect.height - pad), pad);
+
+    let left = triggerRect.left + triggerRect.width / 2 - tipRect.width / 2;
+    left = clamp(left, pad, Math.max(pad, vw - tipRect.width - pad), pad);
+
+    popover.style.left = `${Math.round(left)}px`;
+    popover.style.top = `${Math.round(top)}px`;
+    popover.style.visibility = 'visible';
+  }
+
+  function showPopover(trigger) {
+    activeTrigger = trigger;
+    positionPopover(trigger);
+  }
+
+  function hidePopover() {
+    activeTrigger = null;
+    popover.hidden = true;
+    popover.textContent = '';
+  }
+
+  document.addEventListener('mouseover', (event) => {
+    const trigger = event.target?.closest?.('.help-tip[data-tip]');
+    if (trigger && trigger !== activeTrigger) {
+      showPopover(trigger);
+    }
+  });
+
+  document.addEventListener('mouseout', (event) => {
+    if (!activeTrigger) return;
+    const fromTrigger = event.target?.closest?.('.help-tip[data-tip]');
+    if (!fromTrigger || fromTrigger !== activeTrigger) return;
+    const toTrigger = event.relatedTarget?.closest?.('.help-tip[data-tip]');
+    if (toTrigger === activeTrigger) return;
+    if (document.activeElement !== activeTrigger) {
+      hidePopover();
+    }
+  });
+
+  document.addEventListener('focusin', (event) => {
+    const trigger = event.target?.closest?.('.help-tip[data-tip]');
+    if (trigger) {
+      showPopover(trigger);
+    }
+  });
+
+  document.addEventListener('focusout', (event) => {
+    if (!activeTrigger) return;
+    const fromTrigger = event.target?.closest?.('.help-tip[data-tip]');
+    if (fromTrigger === activeTrigger) {
+      hidePopover();
+    }
+  });
+
+  document.addEventListener('click', (event) => {
+    const trigger = event.target?.closest?.('.help-tip[data-tip]');
+    if (trigger) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (activeTrigger === trigger && !popover.hidden) {
+        hidePopover();
+      } else {
+        showPopover(trigger);
+      }
+      return;
+    }
+    if (activeTrigger) {
+      hidePopover();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && activeTrigger) {
+      hidePopover();
+    }
+  });
+
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (activeTrigger && !popover.hidden) {
+        positionPopover(activeTrigger);
+      }
+    },
+    true
+  );
+
+  window.addEventListener('resize', () => {
+    if (activeTrigger && !popover.hidden) {
+      positionPopover(activeTrigger);
+    }
+  });
+}
+
 async function init() {
   attachUiErrorLogger();
+  initHelpTooltips();
   renderVersion();
   bindEvents();
   state.activeTabId = await queryCurrentActiveTabId();
