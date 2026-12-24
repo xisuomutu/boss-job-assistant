@@ -28,6 +28,7 @@ import {
   sleep
 } from '../shared/utils.js';
 import { buildJobIdentity } from '../engine/deduplicator.js';
+import { sanitizeDisplaySalary } from '../engine/job-normalizer.js';
 import { evaluateJob, sortMatchedJobs, validateRulesConflict } from '../engine/matcher.js';
 import { computeStats } from '../engine/stats.js';
 
@@ -78,7 +79,7 @@ function serializeEvaluatedJob(entry) {
     title: entry.title || '',
     company: entry.company || '',
     city: entry.city || '',
-    salaryRaw: entry.salaryRaw || '',
+    salaryRaw: sanitizeDisplaySalary(entry.salaryRaw || ''),
     experienceRaw: entry.experienceRaw || '',
     educationRaw: entry.educationRaw || '',
     url: entry.url || '',
@@ -1296,7 +1297,7 @@ export class AutoExecutor {
       cardIndex: card.cardIndex,
       title: card.title || '未知职位',
       company: card.company || '未知公司',
-      salaryRaw: card.salaryRaw || '',
+      salaryRaw: sanitizeDisplaySalary(card.salaryRaw || ''),
       city: card.cityRaw || '',
       status: 'checking'
     };
@@ -1309,12 +1310,13 @@ export class AutoExecutor {
       const serialized = serializeEvaluatedJob(preEval);
       this.evaluatedJobsMap.set(jobKey, serialized);
       if (preEval.dedup.externalProcessed && !this.recordsMap[jobKey]) {
-        await this._upsertRecordLocal({
-          ...card,
-          jobKey,
-          status: JOB_STATUS.EXTERNAL_PROCESSED,
-          reason: preEval.dedup.reason
-        });
+        await this._upsertRecordLocal(
+          this._buildCompactRecord(preEval, card, {
+            jobKey,
+            status: JOB_STATUS.EXTERNAL_PROCESSED,
+            reason: preEval.dedup.reason
+          })
+        );
       }
       this._syncBadges();
       this._emitUpdate();
@@ -1362,7 +1364,7 @@ export class AutoExecutor {
 
     const detail = syncResult.detail;
 
-    // 4. 合并左侧卡片与右侧完整详情，执行完整 6 维规则评分
+    // 4. 合并左侧卡片与右侧完整详情，执行完整 5 维规则评分
     const mergedRaw = {
       ...card,
       jobId: detail.jobId || card.jobId,
@@ -1392,7 +1394,7 @@ export class AutoExecutor {
       cardIndex: card.cardIndex,
       title: evalRes.title,
       company: evalRes.company,
-      salaryRaw: evalRes.salaryRaw,
+      salaryRaw: sanitizeDisplaySalary(evalRes.salaryRaw || ''),
       city: evalRes.city,
       status: evalRes.status
     };
@@ -1430,14 +1432,13 @@ export class AutoExecutor {
     // 不满足自动发送门槛 → 跳过（不冷却）
     if (!evalRes.eligibleForAuto) {
       if (evalRes.status === JOB_STATUS.EXTERNAL_PROCESSED && !this.recordsMap[finalKey]) {
-        await this._upsertRecordLocal({
-          ...mergedRaw,
-          jobKey: finalKey,
-          status: JOB_STATUS.EXTERNAL_PROCESSED,
-          score: evalRes.totalScore,
-          completeness: evalRes.completeness,
-          reason: evalRes.skipReasons?.[0] || '页面已显示继续沟通'
-        });
+        await this._upsertRecordLocal(
+          this._buildCompactRecord(evalRes, mergedRaw, {
+            jobKey: finalKey,
+            status: JOB_STATUS.EXTERNAL_PROCESSED,
+            reason: evalRes.skipReasons?.[0] || '页面已显示继续沟通'
+          })
+        );
       }
       await this._log({
         level: 'info',
@@ -1518,14 +1519,13 @@ export class AutoExecutor {
     const btnCheck = this.adapter.inspectActionButton();
 
     if (btnCheck.status === 'already_communicated') {
-      await this._upsertRecordLocal({
-        ...mergedRaw,
-        jobKey,
-        status: JOB_STATUS.EXTERNAL_PROCESSED,
-        score: evalRes.totalScore,
-        completeness: evalRes.completeness,
-        reason: btnCheck.reason || '右侧按钮已显示继续沟通'
-      });
+      await this._upsertRecordLocal(
+        this._buildCompactRecord(evalRes, mergedRaw, {
+          jobKey,
+          status: JOB_STATUS.EXTERNAL_PROCESSED,
+          reason: btnCheck.reason || '右侧按钮已显示继续沟通'
+        })
+      );
       this._updateEvaluatedStatus(jobKey, JOB_STATUS.EXTERNAL_PROCESSED, [btnCheck.reason]);
       return false;
     }
@@ -1568,34 +1568,20 @@ export class AutoExecutor {
           level: 'warn'
         });
       } else {
-        await this._upsertRecordLocal({
-          ...mergedRaw,
-          jobKey,
-          status: JOB_STATUS.FAILED,
-          score: evalRes.totalScore,
-          completeness: evalRes.completeness,
-          reason: btnCheck.reason || '缺少「立即沟通」按钮'
-        });
+        await this._upsertRecordLocal(
+          this._buildCompactRecord(evalRes, mergedRaw, {
+            jobKey,
+            status: JOB_STATUS.FAILED,
+            reason: btnCheck.reason || '缺少「立即沟通」按钮'
+          })
+        );
         this._updateEvaluatedStatus(jobKey, JOB_STATUS.FAILED, [btnCheck.reason]);
       }
       return false;
     }
 
     // Step 1: 先落盘 sending（先落盘再点击，防止崩溃/刷新后重复发送）
-    const recordBase = {
-      jobKey,
-      urlJobId: evalRes.identity?.urlJobId || null,
-      domJobId: evalRes.identity?.domJobId || null,
-      fingerprint: evalRes.identity?.fingerprint || null,
-      fingerprintKey: evalRes.identity?.fingerprintKey || null,
-      title: evalRes.title,
-      company: evalRes.company,
-      city: evalRes.city,
-      salaryRaw: evalRes.salaryRaw,
-      url: evalRes.url,
-      score: evalRes.totalScore,
-      completeness: evalRes.completeness
-    };
+    const recordBase = this._buildCompactRecord(evalRes, mergedRaw, { jobKey });
 
     const sendingRes = await this._upsertRecordLocal({
       ...recordBase,
@@ -1692,7 +1678,7 @@ export class AutoExecutor {
         title: '沟通结果未知，已熔断并锁定禁止重发',
         what: timeoutReason,
         sentStatus: '结果未知（系统已锁定该岗位永不自动重试）',
-        nextStep: '请前往 BOSS「沟通」页人工核实是否已发出，并在「台账与回复率」中手工修正状态',
+        nextStep: '请前往 BOSS「沟通」页人工核实是否已发出，并在「沟通统计」中手工修正状态',
         level: 'error'
       });
       return false;
@@ -2021,6 +2007,26 @@ export class AutoExecutor {
     });
     this._syncBadges();
     this._emitUpdate();
+  }
+
+  /** 构造精简台账对象，绝不写入 DOM element / description / tags / 私用区乱码薪资 */
+  _buildCompactRecord(evalRes, rawJob = {}, extra = {}) {
+    const jobKey = extra.jobKey || evalRes?.jobKey || '';
+    return {
+      jobKey,
+      urlJobId: evalRes?.identity?.urlJobId ?? rawJob?.urlJobId ?? null,
+      domJobId: evalRes?.identity?.domJobId ?? rawJob?.domJobId ?? null,
+      fingerprint: evalRes?.identity?.fingerprint ?? null,
+      fingerprintKey: evalRes?.identity?.fingerprintKey ?? null,
+      title: cleanText(evalRes?.title || rawJob?.title || ''),
+      company: cleanText(evalRes?.company || rawJob?.company || ''),
+      city: cleanText(evalRes?.city || rawJob?.city || rawJob?.cityRaw || ''),
+      salaryRaw: sanitizeDisplaySalary(evalRes?.salaryRaw ?? rawJob?.salaryRaw ?? ''),
+      url: cleanText(evalRes?.url || rawJob?.url || ''),
+      score: typeof evalRes?.totalScore === 'number' ? evalRes.totalScore : null,
+      completeness: typeof evalRes?.completeness === 'number' ? evalRes.completeness : null,
+      ...extra
+    };
   }
 
   async _upsertRecordLocal(record) {

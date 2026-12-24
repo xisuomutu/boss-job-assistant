@@ -49,10 +49,12 @@ import {
 import {
   detectWorkModes,
   extractJobSkills,
+  isObfuscatedSalaryText,
   normalizeJob,
   parseEducationLevel,
   parseExperienceMinYears,
-  parseSalaryRangeK
+  parseSalaryRangeK,
+  sanitizeDisplaySalary
 } from '../src/engine/job-normalizer.js';
 import { evaluateJob, sortMatchedJobs, validateRulesConflict } from '../src/engine/matcher.js';
 import { buildJobIdentity, checkDeduplication } from '../src/engine/deduplicator.js';
@@ -64,7 +66,9 @@ import {
   detectRiskOrBlocker,
   findGreetSuccessModal,
   inspectActionButton,
+  readRightDetail,
   scanChatRepliesReadOnly,
+  scrollJobListDown,
   verifyDetailMatchesCard
 } from '../src/content/page-adapter.js';
 import { createBadgeOverlay } from '../src/content/badge-overlay.js';
@@ -78,8 +82,6 @@ function makeBaseProfile(overrides = {}) {
     targetPositions: ['AI算法工程师', '大模型工程师'],
     targetCities: ['成都', '杭州'],
     allowRemote: true,
-    minSalaryK: 20,
-    maxSalaryK: 40,
     skills: ['Python', 'PyTorch', '大模型', 'RAG'],
     experienceYears: 3,
     education: 'master',
@@ -352,7 +354,7 @@ test('10. validateRulesConflict 拦截全 0 权重、阈值倒挂与必需/排�
   const zeroWeightRes = validateRulesConflict(
     profile,
     makeBaseRules({
-      weights: { position: 0, city: 0, salary: 0, skills: 0, experience: 0, education: 0 }
+      weights: { position: 0, city: 0, skills: 0, experience: 0, education: 0 }
     })
   );
   assert.equal(zeroWeightRes.valid, false);
@@ -393,18 +395,19 @@ test('10. validateRulesConflict 拦截全 0 权重、阈值倒挂与必需/排�
 test('11. evaluateJob 权重自动归一化与排除项最高优先级（高于高分）', () => {
   const profile = makeBaseProfile();
 
-  // 非 100 总和的权重自动归一化，满分仍为 100
+  // 非 100 总和的 5 维权重自动归一化，满分仍为 100
   const customWeightRules = makeBaseRules({
-    weights: { position: 2, city: 1, salary: 1, skills: 4, experience: 1, education: 1 }
+    weights: { position: 2, city: 1, skills: 5, experience: 1, education: 1 }
   });
   const goodRes = evaluateJob(makeGoodJob(), profile, customWeightRules, {});
   assert.equal(goodRes.status, JOB_STATUS.READY);
   assert.equal(goodRes.eligibleForAuto, true);
   assert.equal(goodRes.totalScore, 100);
+  assert.equal(Object.keys(goodRes.dimensions).length, 5);
   const sumNormW = Object.values(goodRes.dimensions).reduce((s, d) => s + d.normalizedWeight, 0);
   assert.ok(Math.abs(sumNormW - 100) < 0.5, `归一化权重之和应为 100，实际 ${sumNormW}`);
 
-  // 排除项高于高分：即使 6 维满分 100，命中外包/排除公司仍标 EXCLUDED 且绝不自动发送
+  // 排除项高于高分：即使 5 维满分 100，命中外包/排除公司仍标 EXCLUDED 且绝不自动发送
   const outsourceJob = makeGoodJob({
     title: 'AI算法工程师（驻场外包）',
     description: '高薪外包驻场项目，负责大语言模型微调与 RAG 知识库问答研发，使用 Python、PyTorch。'
@@ -419,12 +422,12 @@ test('11. evaluateJob 权重自动归一化与排除项最高优先级（高于�
 test('12. evaluateJob 必需项缺失标 needs_confirm 不发送 & 严格缺失降完整度与双阈值', () => {
   const profile = makeBaseProfile();
 
-  // 必需薪资但岗位为面议 -> needs_confirm，不可自动发送
-  const reqSalaryRules = makeBaseRules({ required: { salary: true, strictMissing: true } });
-  const negoRes = evaluateJob(makeGoodJob({ salaryRaw: '面议' }), profile, reqSalaryRules, {});
-  assert.equal(negoRes.status, JOB_STATUS.NEEDS_CONFIRM);
-  assert.equal(negoRes.eligibleForAuto, false);
-  assert.ok(negoRes.skipReasons.some((r) => r.includes('期望薪资')));
+  // 必需学历但岗位学历要求缺失 -> needs_confirm，不可自动发送
+  const reqEduRules = makeBaseRules({ required: { education: true, strictMissing: true } });
+  const missingEduRes = evaluateJob(makeGoodJob({ educationRaw: '' }), profile, reqEduRules, {});
+  assert.equal(missingEduRes.status, JOB_STATUS.NEEDS_CONFIRM);
+  assert.equal(missingEduRes.eligibleForAuto, false);
+  assert.ok(missingEduRes.skipReasons.some((r) => r.includes('学历要求')));
 
   // 缺少职位描述 -> 完整度降至 65% (< 70%) -> 即使总分 >= 70 也标 needs_confirm 不发送
   const missingDescJob = makeGoodJob({ description: '' });
@@ -438,9 +441,8 @@ test('12. evaluateJob 必需项缺失标 needs_confirm 不发送 & 严格缺失�
   // 候选区间（55 <= score < 70）-> candidate，不自动发送
   const candidateJob = makeGoodJob({
     title: 'AI算法工程师',
-    cityRaw: '深圳·南山区', // 城市不匹配 (-10)
-    salaryRaw: '12-16K', // 薪资不匹配
-    tags: ['Python', 'PyTorch'],
+    cityRaw: '深圳·南山区', // 城市不匹配 (-15)
+    tags: ['Python', 'PyTorch'], // 技能命中 2/4 (-17.5)
     description: '负责公司内部机器学习算法模型搭建与Python工程化落地，日常参与特征工程与模型评估。'
   });
   const candRes = evaluateJob(candidateJob, profile, makeBaseRules(), {});
@@ -3341,4 +3343,212 @@ test('50. ui-kit.js 免责声明常量、幂等内嵌渲染与 createFirstRunGat
     if (origWin === undefined) delete globalThis.window;
     else globalThis.window = origWin;
   }
+});
+
+test('51. 五维匹配与加密薪资兼容：私用区薪资不扣完整度、乱码自动清洗、旧版含薪资备份平滑导入', async () => {
+  const obfuscatedSalary = '\uE038-\uE032\uE033K';
+  assert.equal(isObfuscatedSalaryText(obfuscatedSalary), true);
+  assert.equal(isObfuscatedSalaryText('20-35K'), false);
+  assert.equal(sanitizeDisplaySalary(obfuscatedSalary), '');
+  assert.equal(sanitizeDisplaySalary('20-35K·15薪'), '20-35K·15薪');
+
+  // 即使页面薪资为 BOSS 自定义字体私用区字符，5 维完整度仍应为 100% 且不含 salary 维度
+  const evalRes = evaluateJob(
+    makeGoodJob({ salaryRaw: obfuscatedSalary }),
+    makeBaseProfile(),
+    makeBaseRules(),
+    {}
+  );
+  assert.equal(evalRes.completeness, 100);
+  assert.equal(evalRes.totalScore, 100);
+  assert.equal(evalRes.status, JOB_STATUS.READY);
+  assert.equal('salary' in evalRes.dimensions, false);
+  assert.equal(evalRes.missingFields.includes('salary'), false);
+
+  // 组合指纹忽略私用区加密字符：字体码点变化不导致指纹漂移
+  const fp1 = buildJobIdentity({
+    title: 'AI算法工程师',
+    company: '星辰科技',
+    cityRaw: '昆明',
+    salaryRaw: '\uE038-\uE032\uE033K'
+  }).fingerprint;
+  const fp2 = buildJobIdentity({
+    title: 'AI算法工程师',
+    company: '星辰科技',
+    cityRaw: '昆明',
+    salaryRaw: '\uE035-\uE036K'
+  }).fingerprint;
+  assert.equal(fp1, fp2);
+
+  // 旧版 6 维备份（含 minSalaryK / maxSalaryK / weights.salary / required.salary / minSalaryFloorK）导入平滑兼容并剥离
+  const storage = createStorageAdapter(createMemoryStorageArea());
+  await storage.importAll({
+    schema: 'boss-job-assistant-backup',
+    version: '1.1.0',
+    data: {
+      profile: {
+        targetPositions: ['算法工程师'],
+        minSalaryK: 20,
+        maxSalaryK: 40,
+        confirmed: true
+      },
+      rules: {
+        weights: { position: 20, city: 10, salary: 15, skills: 30, experience: 15, education: 10 },
+        required: { position: true, city: false, salary: true, experience: false, education: false },
+        exclude: { workModes: ['兼职'], minSalaryFloorK: 15 }
+      },
+      records: {},
+      logs: []
+    }
+  });
+  const importedProfile = await storage.getProfile();
+  const importedRules = await storage.getRules();
+  assert.equal('minSalaryK' in importedProfile, false);
+  assert.equal('maxSalaryK' in importedProfile, false);
+  assert.equal('salary' in importedRules.weights, false);
+  assert.equal('salary' in importedRules.required, false);
+  assert.equal('minSalaryFloorK' in importedRules.exclude, false);
+  assert.deepEqual(Object.keys(importedRules.weights), [
+    'position',
+    'city',
+    'skills',
+    'experience',
+    'education'
+  ]);
+});
+
+test('52. verifyDetailMatchesCard 猎头匿名公司名放行与普通不同公司严防串岗', () => {
+  // 真实日志场景：左侧匿名客户代称 vs 右侧代理猎头机构名，职位标题与 ID 一致 -> 放行
+  const headhunterCard = {
+    jobId: 'HH_001',
+    title: 'AI算法工程师',
+    company: '北京某大型人力资源服务公司',
+    salaryRaw: '\uE032\uE035-\uE033\uE035K'
+  };
+  const headhunterPass = verifyDetailMatchesCard(headhunterCard, {
+    jobId: 'HH_001',
+    title: 'AI算法工程师',
+    company: '锐仕方达昆明分公司',
+    salaryRaw: '\uE032\uE035-\uE033\uE035K'
+  });
+  assert.equal(headhunterPass.matched, true);
+
+  // 无显式 jobId 但职位名称完全一致且一侧为匿名公司名 -> 放行
+  const headhunterByTitle = verifyDetailMatchesCard(
+    { jobId: '', title: '算法工程师', company: '某知名互联网科技公司', salaryRaw: '20-35K' },
+    { jobId: '', title: '算法工程师', company: '科锐国际', salaryRaw: '20-35K' }
+  );
+  assert.equal(headhunterByTitle.matched, true);
+
+  // 匿名公司名但标题不一致 -> 依然严格拦截串岗
+  const headhunterTitleMismatch = verifyDetailMatchesCard(headhunterCard, {
+    jobId: '',
+    title: 'Java后端工程师',
+    company: '锐仕方达昆明分公司',
+    salaryRaw: '\uE032\uE035-\uE033\uE035K'
+  });
+  assert.equal(headhunterTitleMismatch.matched, false);
+
+  // 匿名公司名但 jobId 不一致 -> 依然严格拦截串岗
+  const headhunterIdMismatch = verifyDetailMatchesCard(headhunterCard, {
+    jobId: 'HH_999',
+    title: 'AI算法工程师',
+    company: '锐仕方达昆明分公司',
+    salaryRaw: '\uE032\uE035-\uE033\uE035K'
+  });
+  assert.equal(headhunterIdMismatch.matched, false);
+
+  // 普通明确不同的两家公司（非匿名）即使标题完全一致 -> 依然严格拦截串岗
+  const normalMismatch = verifyDetailMatchesCard(
+    { jobId: '', title: 'AI算法工程师', company: '腾讯科技', salaryRaw: '25-40K' },
+    { jobId: '', title: 'AI算法工程师', company: '阿里巴巴', salaryRaw: '25-40K' }
+  );
+  assert.equal(normalMismatch.matched, false);
+});
+
+test('53. scrollJobListDown 翻页一次直推到底部触发懒加载（避免未触底白等空滚）', () => {
+  let lastCardRevealed = false;
+  const lastCard = new MiniElement('li', { classes: ['job-card-box'], text: 'last' });
+  lastCard.scrollIntoView = () => {
+    lastCardRevealed = true;
+  };
+  const listContainer = new MiniElement('div', {
+    classes: ['rec-job-list'],
+    children: [
+      new MiniElement('li', { classes: ['job-card-box'], text: 'card-1' }),
+      lastCard
+    ]
+  });
+  listContainer.style.overflowY = 'auto';
+  listContainer.scrollTop = 0;
+  listContainer.clientHeight = 600;
+  listContainer.scrollHeight = 2400; // 距底部 1800px（远大于 0.85 * 600 = 510px）
+
+  const { doc, win } = createMiniDocument({ bodyChildren: [listContainer] });
+  const res = scrollJobListDown(doc, win);
+  assert.equal(res.scrolled, true);
+  assert.equal(res.afterTop, 1800, '应一次直推至容器最大可滚底部 1800px，而非停在 510px');
+  assert.equal(lastCardRevealed, true, '应曝光最后一张卡片触发懒加载哨兵');
+});
+
+test('54. readRightDetail 剥离 JD 内嵌 <style> 代码 & UPSERT_RECORD 精简白名单防脏数据落盘', async () => {
+  const styleNode = new MiniElement('style', {
+    text: '.bphfcpYmxpc{display:inline-block;font-size:0!important;}'
+  });
+  const descEl = new MiniElement('div', {
+    classes: ['job-sec-text'],
+    text: '岗位职责：负责大模型算法研发与线上推理优化，熟悉 Python 与 PyTorch。',
+    children: [styleNode]
+  });
+  const detailPanel = new MiniElement('div', {
+    classes: ['job-detail-box'],
+    children: [
+      new MiniElement('span', { classes: ['job-name'], text: 'AI算法工程师' }),
+      new MiniElement('span', { classes: ['job-salary'], text: '\uE038-\uE032\uE033K' }),
+      new MiniElement('span', { classes: ['company-name'], text: '星辰科技' }),
+      new MiniElement('span', { classes: ['job-address-desc'], text: '昆明' }),
+      descEl,
+      new MiniElement('a', { classes: ['op-btn-chat'], text: '立即沟通' })
+    ]
+  });
+  const { doc, win } = createMiniDocument({ bodyChildren: [detailPanel] });
+  const detail = readRightDetail(doc, win);
+
+  assert.ok(detail);
+  assert.ok(detail.description.includes('岗位职责'));
+  assert.equal(
+    detail.description.includes('bphfcpYmxpc'),
+    false,
+    'JD 描述必须剥离内嵌 <style> 反爬样式文本'
+  );
+
+  // SW UPSERT_RECORD 写入含脏字段（element/description/tags/私用区薪资）时自动白名单精简
+  const storage = createStorageAdapter(createMemoryStorageArea());
+  const sw = createBackgroundController({ storage });
+  const upsertRes = await sw.handleMessage(
+    createMessage(MSG.UPSERT_RECORD, {
+      record: {
+        jobKey: 'job:CLEAN_TEST_01',
+        title: '控制与导航算法工程师',
+        company: '具身智航科技',
+        city: '',
+        cityRaw: '昆明西山区',
+        salaryRaw: '\uE032\uE033-\uE033\uE031K',
+        element: { fakeDom: true },
+        description: '.css-noise{} 很长的 JD 正文',
+        tags: ['1-3年', '本科'],
+        cardIndex: 7,
+        status: JOB_STATUS.EXTERNAL_PROCESSED,
+        reason: '页面已显示继续沟通'
+      }
+    })
+  );
+  assert.equal(upsertRes.ok, true);
+  const saved = (await storage.getRecordsMap())['job:CLEAN_TEST_01'];
+  assert.equal(saved.city, '昆明西山区', 'city 为空时应回填 cityRaw');
+  assert.equal(saved.salaryRaw, '', '私用区加密薪资应清洗为空字符串');
+  assert.equal('element' in saved, false, '绝不允许将 DOM element 残渣写入台账');
+  assert.equal('description' in saved, false, '绝不允许将大段 JD 描述写入台账');
+  assert.equal('tags' in saved, false, '绝不允许将原始 tags 数组写入台账');
+  assert.equal('cardIndex' in saved, false, '绝不允许将 cardIndex 写入台账');
 });

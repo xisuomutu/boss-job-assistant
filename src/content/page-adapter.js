@@ -61,6 +61,53 @@ const EXPERIENCE_TAG_RE =
 const EDUCATION_TAG_RE =
   /(学历不限|不限学历|博士|硕士|研究生|本科|大专|专科|中专|中技|高中|初中)/;
 
+/** 识别 BOSS 直聘猎头/代招常见的企业匿名脱敏名称（如「北京某大型人力资源服务公司」「某知名互联网公司」） */
+const ANONYMIZED_COMPANY_RE =
+  /(?:^|[\u4e00-\u9fa5]{1,6})某(?:大型|知名|著名|上市|头部|领先|世界500强|500强|外资|国企|央企|跨国|独角兽|互联网|科技|软件|人工智能|信息|通信|电子|金融|银行|证券|基金|保险|医疗|医药|生物|教育|新能源|汽车|电商|制造|消费|物流|地产|文化|传媒|咨询|人力资源|集团|企业|公司|机构|研究院|实验室)/;
+const ANONYMIZED_COMPANY_FALLBACK_RE =
+  /^(?:[\u4e00-\u9fa5]{2,6})?某[\u4e00-\u9fa5A-Za-z0-9]{1,18}(?:公司|企业|集团|机构|厂|银行|科技|软件|网络|服务)$/;
+
+function isAnonymizedCompanyName(raw) {
+  const text = cleanText(raw);
+  if (!text) return false;
+  return ANONYMIZED_COMPANY_RE.test(text) || ANONYMIZED_COMPANY_FALLBACK_RE.test(text);
+}
+
+/** 提取职位描述纯文本，剔除 BOSS 反爬内嵌的 <style>/<script>/<noscript> 标签代码 */
+function extractCleanDescriptionText(el) {
+  if (!el) return '';
+  if (typeof el.cloneNode === 'function') {
+    try {
+      const clone = el.cloneNode(true);
+      if (typeof clone.querySelectorAll === 'function') {
+        const noiseNodes = clone.querySelectorAll('style, script, noscript');
+        for (const node of noiseNodes) {
+          if (typeof node.remove === 'function') {
+            node.remove();
+          } else if (node.parentElement && Array.isArray(node.parentElement.children)) {
+            node.parentElement.children = node.parentElement.children.filter((c) => c !== node);
+          }
+        }
+      }
+      return cleanText(clone.textContent || '');
+    } catch {
+      // 回退至遍历收集
+    }
+  }
+  if (Array.isArray(el.children) && el.children.length > 0) {
+    const collect = (node) => {
+      const tag = String(node.tagName || '').toUpperCase();
+      if (tag === 'STYLE' || tag === 'SCRIPT' || tag === 'NOSCRIPT') return '';
+      if (Array.isArray(node.children) && node.children.length > 0) {
+        return [node._text || '', ...node.children.map(collect)].join(' ');
+      }
+      return node.textContent || '';
+    };
+    return cleanText(collect(el));
+  }
+  return cleanText(el.textContent || '');
+}
+
 function getDefaultDoc(doc) {
   return doc || (typeof document !== 'undefined' ? document : null);
 }
@@ -727,7 +774,7 @@ export function readRightDetail(doc = null, win = null) {
     getElementText(findOne(SELECTORS.detail.education, d, { visibleOnly: true, win: w })) || tagEdu;
 
   const descEl = findOne(SELECTORS.detail.description, d, { visibleOnly: true, win: w });
-  const description = descEl ? cleanText(descEl.textContent || '') : '';
+  const description = extractCleanDescriptionText(descEl);
 
   const detailLink =
     typeof panel.querySelector === 'function'
@@ -821,10 +868,20 @@ export function verifyDetailMatchesCard(card, detail) {
       (shorterCompLen >= 2 &&
         (normCardCompany.includes(normDetailCompany) || normDetailCompany.includes(normCardCompany)));
     if (!compMatched) {
-      return {
-        matched: false,
-        reason: `公司名称不一致（卡片「${card.company}」vs 详情「${detail.company}」）`
-      };
+      // BOSS 猎头/代招岗位常见形态：左侧卡片为匿名客户代称（如「北京某大型人力资源服务公司」），
+      // 右侧详情展示代理猎头机构名（如「锐仕方达昆明分公司」）。
+      // 仅在严格确认同一岗位（双侧 jobId 一致，或职位名称完全一致）且一侧为匿名脱敏公司名时放行。
+      const hasAnonymizedSide =
+        isAnonymizedCompanyName(card.company) || isAnonymizedCompanyName(detail.company);
+      const strongSameJob =
+        Boolean(card.jobId && detail.jobId && card.jobId === detail.jobId) ||
+        normCardTitle === normDetailTitle;
+      if (!hasAnonymizedSide || !strongSameJob) {
+        return {
+          matched: false,
+          reason: `公司名称不一致（卡片「${card.company}」vs 详情「${detail.company}」）`
+        };
+      }
     }
   }
 
@@ -1003,7 +1060,8 @@ function findListScrollContainer(doc, win) {
 }
 
 /**
- * 8. 向下滚动左侧列表容器以触发懒加载新岗位
+ * 8. 向下滚动左侧列表容器以一次触底触发懒加载新岗位
+ * 当前已加载卡片全部处理完准备翻页时，优先直推至容器最大可滚底部并曝光末卡，避免分两次滚造成空等
  * @returns {{ scrolled: boolean, beforeTop: number, afterTop: number, containerType: string }}
  */
 export function scrollJobListDown(doc = null, win = null, stepRatio = 0.85) {
@@ -1018,11 +1076,30 @@ export function scrollJobListDown(doc = null, win = null, stepRatio = 0.85) {
     return { scrolled: false, beforeTop: 0, afterTop: 0, containerType: 'none' };
   }
 
+  // 辅助触发最后一张卡片的视口曝光（兼容 IntersectionObserver 哨兵懒加载）
+  const visibleCards = findAll(SELECTORS.list.cards, d, { visibleOnly: true, win: w });
+  const lastCard = visibleCards.length > 0 ? visibleCards[visibleCards.length - 1] : null;
+  const revealLastCard = () => {
+    if (lastCard && typeof lastCard.scrollIntoView === 'function') {
+      try {
+        lastCard.scrollIntoView({ behavior: 'auto', block: 'end' });
+      } catch {
+        // 忽略
+      }
+    }
+  };
+
   if (type === 'window' && w && typeof w.scrollBy === 'function') {
     const beforeTop = Number(w.scrollY ?? element?.scrollTop ?? 0);
     const viewportH = Number(w.innerHeight || element?.clientHeight || 600);
-    const step = Math.max(360, Math.round(viewportH * stepRatio));
-    w.scrollBy(0, step);
+    const docScrollH = Number(
+      element?.scrollHeight || d.documentElement?.scrollHeight || d.body?.scrollHeight || 0
+    );
+    const maxTop = Math.max(0, docScrollH - viewportH);
+    const minStep = Math.max(360, Math.round(viewportH * stepRatio));
+    const delta = maxTop > beforeTop + minStep ? maxTop - beforeTop : minStep;
+    w.scrollBy(0, delta);
+    revealLastCard();
     const afterTop = Number(w.scrollY ?? element?.scrollTop ?? beforeTop);
     if (typeof Event === 'function' && typeof w.dispatchEvent === 'function') {
       try {
@@ -1042,9 +1119,10 @@ export function scrollJobListDown(doc = null, win = null, stepRatio = 0.85) {
   const beforeTop = Number(element.scrollTop) || 0;
   const clientHeight = Number(element.clientHeight) || 600;
   const scrollHeight = Number(element.scrollHeight) || beforeTop + clientHeight;
-  const step = Math.max(360, Math.round(clientHeight * stepRatio));
+  const minStep = Math.max(360, Math.round(clientHeight * stepRatio));
   const maxTop = Math.max(0, scrollHeight - clientHeight);
-  const targetTop = Math.min(maxTop, beforeTop + step);
+  // 翻页时直接推至当前容器最底部（至少推进一个步长），减少差一屏未触底造成的 4.5s 空等
+  const targetTop = Math.min(maxTop, Math.max(beforeTop + minStep, maxTop));
 
   if (typeof element.scrollTo === 'function') {
     try {
@@ -1055,6 +1133,8 @@ export function scrollJobListDown(doc = null, win = null, stepRatio = 0.85) {
   } else {
     element.scrollTop = targetTop;
   }
+
+  revealLastCard();
 
   if (typeof Event === 'function' && typeof element.dispatchEvent === 'function') {
     try {

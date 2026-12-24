@@ -52,7 +52,9 @@ export function buildJobIdentity(rawJob = {}) {
   const normCity = normalizeFingerprintPart(
     normalizeCityName(rawJob.cityRaw ?? rawJob.city ?? rawJob.location ?? '')
   );
-  const normSalary = normalizeFingerprintPart(rawJob.salaryRaw ?? rawJob.salary ?? '');
+  // 忽略 BOSS 页面私用区字体加密薪资字符，防止字体码点轮换导致组合指纹漂移
+  const rawSalary = String(rawJob.salaryRaw ?? rawJob.salary ?? '');
+  const normSalary = /[\uE000-\uF8FF]/.test(rawSalary) ? '' : normalizeFingerprintPart(rawSalary);
 
   const fingerprintInput = `${normCompany}|${normTitle}|${normCity}|${normSalary}`;
   const fingerprint = fnv1aHash(fingerprintInput);

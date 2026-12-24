@@ -862,7 +862,7 @@ body {
   color: var(--amber);
 }
 
-/* 展开的 6 维进度条详情（行内清爽平铺） */
+/* 展开的 5 维进度条详情（行内清爽平铺） */
 .job-detail {
   display: none;
   padding: 10px 14px 11px;

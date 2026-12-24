@@ -28,12 +28,11 @@ import {
 } from '../shared/utils.js';
 import { validateRulesConflict } from '../engine/matcher.js';
 
-const WEIGHT_KEYS = ['position', 'city', 'salary', 'skills', 'experience', 'education'];
+const WEIGHT_KEYS = ['position', 'city', 'skills', 'experience', 'education'];
 
 const WEIGHT_LABELS = Object.freeze({
   position: '岗位名称',
   city: '期望城市',
-  salary: '薪资区间',
   skills: '核心技能',
   experience: '工作经验',
   education: '学历要求'
@@ -41,26 +40,23 @@ const WEIGHT_LABELS = Object.freeze({
 
 const WEIGHT_PRESETS = Object.freeze({
   balanced: Object.freeze({
-    position: 20,
-    city: 10,
-    salary: 15,
-    skills: 30,
+    position: 25,
+    city: 15,
+    skills: 35,
     experience: 15,
     education: 10
   }),
   tech: Object.freeze({
     position: 15,
-    city: 5,
-    salary: 15,
-    skills: 45,
+    city: 10,
+    skills: 50,
     experience: 15,
-    education: 5
+    education: 10
   }),
   strictTitle: Object.freeze({
-    position: 45,
-    city: 5,
-    salary: 15,
-    skills: 20,
+    position: 50,
+    city: 10,
+    skills: 25,
     experience: 10,
     education: 5
   })
@@ -104,7 +100,6 @@ const els = {
   weights: {
     position: document.getElementById('w-position'),
     city: document.getElementById('w-city'),
-    salary: document.getElementById('w-salary'),
     skills: document.getElementById('w-skills'),
     experience: document.getElementById('w-experience'),
     education: document.getElementById('w-education')
@@ -112,7 +107,6 @@ const els = {
   weightRanges: {
     position: document.getElementById('wr-position'),
     city: document.getElementById('wr-city'),
-    salary: document.getElementById('wr-salary'),
     skills: document.getElementById('wr-skills'),
     experience: document.getElementById('wr-experience'),
     education: document.getElementById('wr-education')
@@ -120,7 +114,6 @@ const els = {
   weightPcts: {
     position: document.getElementById('wp-position'),
     city: document.getElementById('wp-city'),
-    salary: document.getElementById('wp-salary'),
     skills: document.getElementById('wp-skills'),
     experience: document.getElementById('wp-experience'),
     education: document.getElementById('wp-education')
@@ -128,7 +121,6 @@ const els = {
   weightLegendPcts: {
     position: document.getElementById('wl-position'),
     city: document.getElementById('wl-city'),
-    salary: document.getElementById('wl-salary'),
     skills: document.getElementById('wl-skills'),
     experience: document.getElementById('wl-experience'),
     education: document.getElementById('wl-education')
@@ -140,7 +132,6 @@ const els = {
   // 必需项与排除项
   reqPosition: document.getElementById('req-position'),
   reqCity: document.getElementById('req-city'),
-  reqSalary: document.getElementById('req-salary'),
   reqExperience: document.getElementById('req-experience'),
   reqEducation: document.getElementById('req-education'),
   reqStrictMissing: document.getElementById('req-strict-missing'),
@@ -149,7 +140,6 @@ const els = {
   excCompany: document.getElementById('exc-company'),
   excDesc: document.getElementById('exc-desc'),
   excCities: document.getElementById('exc-cities'),
-  excMinSalary: document.getElementById('exc-min-salary'),
   excWorkModes: document.getElementById('exc-work-modes'),
 
   // 自定义别名
@@ -431,7 +421,6 @@ function serializeRulesSectionFromForm() {
   return JSON.stringify({
     reqPosition: els.reqPosition.checked,
     reqCity: els.reqCity.checked,
-    reqSalary: els.reqSalary.checked,
     reqExperience: els.reqExperience.checked,
     reqEducation: els.reqEducation.checked,
     reqStrictMissing: els.reqStrictMissing.checked,
@@ -440,7 +429,6 @@ function serializeRulesSectionFromForm() {
     excCompany: parseKeywordList(els.excCompany.value),
     excDesc: parseKeywordList(els.excDesc.value),
     excCities: parseKeywordList(els.excCities.value),
-    excMinSalary: els.excMinSalary.value.trim(),
     excWorkModes: parseKeywordList(els.excWorkModes.value)
   });
 }
@@ -627,7 +615,6 @@ function renderRulesToForm(rules) {
   const req = rules?.required || DEFAULT_RULES.required;
   els.reqPosition.checked = Boolean(req.position);
   els.reqCity.checked = Boolean(req.city);
-  els.reqSalary.checked = Boolean(req.salary);
   els.reqExperience.checked = Boolean(req.experience);
   els.reqEducation.checked = Boolean(req.education);
   els.reqStrictMissing.checked = req.strictMissing !== false;
@@ -638,7 +625,6 @@ function renderRulesToForm(rules) {
   els.excCompany.value = (exc.companyKeywords || []).join(', ');
   els.excDesc.value = (exc.descriptionKeywords || []).join(', ');
   els.excCities.value = (exc.cities || []).join(', ');
-  els.excMinSalary.value = String(exc.minSalaryFloorK ?? 0);
   els.excWorkModes.value = (exc.workModes || []).join(', ');
 
   const aliases = rules?.customAliases || {};
@@ -745,7 +731,6 @@ function readCandidateRulesFromForm() {
     required: {
       position: els.reqPosition.checked,
       city: els.reqCity.checked,
-      salary: els.reqSalary.checked,
       experience: els.reqExperience.checked,
       education: els.reqEducation.checked,
       strictMissing: els.reqStrictMissing.checked,
@@ -757,7 +742,6 @@ function readCandidateRulesFromForm() {
       descriptionKeywords: parseKeywordList(els.excDesc.value),
       cities: parseKeywordList(els.excCities.value),
       workModes: parseKeywordList(els.excWorkModes.value),
-      minSalaryFloorK: clamp(Number(els.excMinSalary.value || 0), 0, 500, 0),
       // 严格保留用户在侧边栏手工排除的岗位 ID，避免保存规则时覆盖丢失
       manualJobIds: Array.isArray(state.rules?.exclude?.manualJobIds)
         ? [...state.rules.exclude.manualJobIds]
@@ -795,9 +779,6 @@ function resolveConflictTargetId(errText = '') {
   if (text.includes('排除公司')) return 'exc-company';
   if (text.includes('排除职责') || text.includes('排除描述')) return 'exc-desc';
   if (text.includes('排除城市') || text.includes('期望城市')) return 'exc-cities';
-  if (text.includes('排除薪资') || text.includes('薪资底线') || text.includes('薪资')) {
-    return 'exc-min-salary';
-  }
   if (text.includes('工作方式')) return 'exc-work-modes';
   if (text.includes('别名')) return 'sec-aliases';
   return 'sec-weights';
@@ -1412,7 +1393,6 @@ function bindEvents() {
     els.thCompleteness,
     els.reqPosition,
     els.reqCity,
-    els.reqSalary,
     els.reqExperience,
     els.reqEducation,
     els.reqStrictMissing,
@@ -1421,7 +1401,6 @@ function bindEvents() {
     els.excCompany,
     els.excDesc,
     els.excCities,
-    els.excMinSalary,
     els.excWorkModes,
     els.ruleBuiltinPosAliases,
     els.aliasPositions,

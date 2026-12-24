@@ -13,8 +13,22 @@ import {
 import { EDUCATION_LABELS, EDUCATION_LEVELS } from '../shared/constants.js';
 import { cleanText, matchTermWithBoundary, parseKeywordList } from '../shared/utils.js';
 
+const PRIVATE_USE_CHAR_RE = /[\uE000-\uF8FF]/;
+
 function round1(n) {
   return Math.round(n * 10) / 10;
+}
+
+/** 检测薪资文本是否包含 BOSS 页面自定义字体加密的 Unicode 私用区字符 */
+export function isObfuscatedSalaryText(raw) {
+  return PRIVATE_USE_CHAR_RE.test(String(raw || ''));
+}
+
+/** 供界面与台账安全展示的薪资文案：若含私用区乱码字符则置空，避免渲染方框乱码 */
+export function sanitizeDisplaySalary(raw) {
+  const cleaned = cleanText(raw);
+  if (!cleaned || isObfuscatedSalaryText(cleaned)) return '';
+  return cleaned;
 }
 
 /**
@@ -421,7 +435,6 @@ export function normalizeJob(rawJob = {}, customAliases = {}) {
   if (!title) missingFields.push('title');
   if (!company) missingFields.push('company');
   if (!city) missingFields.push('city');
-  if (!salary.known) missingFields.push('salary');
   if (!experience.known) missingFields.push('experience');
   if (!education.known) missingFields.push('education');
   if (!description || description.length < 15) missingFields.push('description');

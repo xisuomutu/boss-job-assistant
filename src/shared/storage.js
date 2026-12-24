@@ -33,10 +33,12 @@ export function createStorageAdapter(storageArea = null) {
     await area.set(obj);
   }
 
-  /** 规范化并合并求职条件默认值 */
+  /** 规范化并合并求职条件默认值（自动兼容剥离旧版遗留薪资字段） */
   function normalizeProfile(raw = {}) {
     const base = deepClone(DEFAULT_PROFILE);
     const merged = { ...base, ...(raw || {}) };
+    delete merged.minSalaryK;
+    delete merged.maxSalaryK;
     merged.targetPositions = Array.isArray(merged.targetPositions)
       ? [...new Set(merged.targetPositions.map((s) => String(s).trim()).filter(Boolean))]
       : [];
@@ -46,11 +48,6 @@ export function createStorageAdapter(storageArea = null) {
     merged.skills = Array.isArray(merged.skills)
       ? [...new Set(merged.skills.map((s) => String(s).trim()).filter(Boolean))]
       : [];
-    merged.minSalaryK = clamp(merged.minSalaryK, 0, 500, 0);
-    merged.maxSalaryK = clamp(merged.maxSalaryK, 0, 500, 0);
-    if (merged.maxSalaryK > 0 && merged.maxSalaryK < merged.minSalaryK) {
-      merged.maxSalaryK = merged.minSalaryK;
-    }
     if (
       merged.experienceYears === null ||
       merged.experienceYears === undefined ||
@@ -66,17 +63,56 @@ export function createStorageAdapter(storageArea = null) {
     return merged;
   }
 
-  /** 规范化并合并规则配置默认值 */
+  /** 规范化并合并规则配置默认值（5 维权重，自动兼容旧版含薪资字段的备份） */
   function normalizeRules(raw = {}) {
     const base = deepClone(DEFAULT_RULES);
+    const rawWeights = raw?.weights || {};
+    const weights = {};
+    for (const k of Object.keys(base.weights)) {
+      weights[k] = clamp(rawWeights[k], 0, 100, base.weights[k]);
+    }
+
+    const rawReq = raw?.required || {};
+    const required = {
+      position: rawReq.position !== undefined ? Boolean(rawReq.position) : base.required.position,
+      city: rawReq.city !== undefined ? Boolean(rawReq.city) : base.required.city,
+      experience:
+        rawReq.experience !== undefined ? Boolean(rawReq.experience) : base.required.experience,
+      education:
+        rawReq.education !== undefined ? Boolean(rawReq.education) : base.required.education,
+      strictMissing:
+        rawReq.strictMissing !== undefined
+          ? Boolean(rawReq.strictMissing)
+          : base.required.strictMissing,
+      skills: Array.isArray(rawReq.skills)
+        ? [...new Set(rawReq.skills.map((s) => String(s).trim()).filter(Boolean))]
+        : []
+    };
+
+    const rawExc = raw?.exclude || {};
+    const exclude = {};
+    for (const arrKey of [
+      'titleKeywords',
+      'companyKeywords',
+      'descriptionKeywords',
+      'cities',
+      'workModes',
+      'manualJobIds'
+    ]) {
+      const sourceArr = rawExc[arrKey] !== undefined ? rawExc[arrKey] : base.exclude[arrKey];
+      exclude[arrKey] = Array.isArray(sourceArr)
+        ? [...new Set(sourceArr.map((s) => String(s).trim()).filter(Boolean))]
+        : [];
+    }
+
     const merged = {
       enableBuiltinPositionAliases:
         raw?.enableBuiltinPositionAliases !== undefined
           ? Boolean(raw.enableBuiltinPositionAliases)
           : base.enableBuiltinPositionAliases,
-      weights: { ...base.weights, ...(raw?.weights || {}) },
-      required: { ...base.required, ...(raw?.required || {}) },
-      exclude: { ...base.exclude, ...(raw?.exclude || {}) },
+      weights,
+      required,
+      exclude,
       thresholds: { ...base.thresholds, ...(raw?.thresholds || {}) },
       customAliases: {
         positions: { ...(raw?.customAliases?.positions || {}) },
@@ -84,20 +120,6 @@ export function createStorageAdapter(storageArea = null) {
         cities: { ...(raw?.customAliases?.cities || {}) }
       }
     };
-
-    for (const k of Object.keys(base.weights)) {
-      merged.weights[k] = clamp(merged.weights[k], 0, 100, base.weights[k]);
-    }
-    merged.required.skills = Array.isArray(merged.required.skills)
-      ? [...new Set(merged.required.skills.map((s) => String(s).trim()).filter(Boolean))]
-      : [];
-
-    for (const arrKey of ['titleKeywords', 'companyKeywords', 'descriptionKeywords', 'cities', 'workModes', 'manualJobIds']) {
-      merged.exclude[arrKey] = Array.isArray(merged.exclude[arrKey])
-        ? [...new Set(merged.exclude[arrKey].map((s) => String(s).trim()).filter(Boolean))]
-        : [];
-    }
-    merged.exclude.minSalaryFloorK = clamp(merged.exclude.minSalaryFloorK, 0, 500, 0);
 
     merged.thresholds.candidateMinScore = clamp(merged.thresholds.candidateMinScore, 0, 100, 55);
     merged.thresholds.autoSendMinScore = clamp(merged.thresholds.autoSendMinScore, 0, 100, 70);

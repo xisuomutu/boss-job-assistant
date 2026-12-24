@@ -10,7 +10,6 @@ body {
 .opt-page {
   --dim-position: #c2591f;
   --dim-city: #6b8f52;
-  --dim-salary: #d49b24;
   --dim-skills: #e08238;
   --dim-experience: #8c7564;
   --dim-education: #b85d63;
@@ -21,7 +20,6 @@ body {
 :root[data-theme="dark"] .opt-page {
   --dim-position: #e68a4c;
   --dim-city: #8eb574;
-  --dim-salary: #e8be52;
   --dim-skills: #f0a45e;
   --dim-experience: #b39b89;
   --dim-education: #d98287;
@@ -491,7 +489,6 @@ body {
 
 .seg-position { background: var(--dim-position); }
 .seg-city { background: var(--dim-city); }
-.seg-salary { background: var(--dim-salary); }
 .seg-skills { background: var(--dim-skills); }
 .seg-experience { background: var(--dim-experience); }
 .seg-education { background: var(--dim-education); }
@@ -587,7 +584,6 @@ body {
 
 .range-position { accent-color: var(--dim-position); }
 .range-city { accent-color: var(--dim-city); }
-.range-salary { accent-color: var(--dim-salary); }
 .range-skills { accent-color: var(--dim-skills); }
 .range-experience { accent-color: var(--dim-experience); }
 .range-education { accent-color: var(--dim-education); }

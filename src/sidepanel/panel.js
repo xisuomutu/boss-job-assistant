@@ -45,12 +45,12 @@ import {
   initTheme,
   renderEmbeddedDisclaimer
 } from '../shared/ui-kit.js';
+import { sanitizeDisplaySalary } from '../engine/job-normalizer.js';
 import { validateRulesConflict } from '../engine/matcher.js';
 
 const DIMENSION_LABELS = Object.freeze({
   position: '岗位',
   city: '城市',
-  salary: '薪资',
   skills: '技能',
   experience: '经验',
   education: '学历'
@@ -60,7 +60,6 @@ const MISSING_LABELS = Object.freeze({
   title: '职位名',
   company: '公司名',
   city: '城市',
-  salary: '薪资',
   experience: '经验',
   education: '学历',
   description: '职位描述'
@@ -203,8 +202,6 @@ const els = {
   pfPositions: document.getElementById('pf-positions'),
   pfCities: document.getElementById('pf-cities'),
   pfAllowRemote: document.getElementById('pf-allow-remote'),
-  pfMinSalary: document.getElementById('pf-min-salary'),
-  pfMaxSalary: document.getElementById('pf-max-salary'),
   pfSkills: document.getElementById('pf-skills'),
   pfExperience: document.getElementById('pf-experience'),
   pfEducation: document.getElementById('pf-education'),
@@ -754,7 +751,7 @@ function renderJobResultsList(force = false) {
   if (filtered.length === 0) {
     const emptyMsg =
       allJobs.length === 0
-        ? '打开 BOSS 直聘职位列表页后，点击「扫描当前页」查看 6 维可解释匹配结果。'
+        ? '打开 BOSS 直聘职位列表页后，点击「扫描当前页」查看 5 维可解释匹配结果。'
         : '当前筛选条件下无匹配职位，可切换上方快捷筛选或下拉框查看。';
     els.jobResultsList.innerHTML = `<div class="empty-state">${escapeHtml(emptyMsg)}</div>`;
     return;
@@ -838,6 +835,7 @@ function renderJobResultsList(force = false) {
       const isAlreadyExcluded = status === JOB_STATUS.EXCLUDED || manualExcludedSet.has(jobKey);
       const cardIndexAttr = Number.isInteger(job.cardIndex) ? String(job.cardIndex) : '';
       const scoreText = status === JOB_STATUS.PARSE_FAILED ? '--' : String(job.totalScore ?? 0);
+      const displaySalary = sanitizeDisplaySalary(job.salaryRaw);
 
       return `
         <article class="job-item ${itemCls} ${isOpen ? 'is-open' : ''}" data-job-key="${escapeHtml(jobKey)}">
@@ -850,7 +848,7 @@ function renderJobResultsList(force = false) {
               <div class="job-row1">
                 <div class="job-title-wrap">
                   <span class="job-title">${escapeHtml(job.title || '未命名职位')}</span>
-                  ${job.salaryRaw ? `<span class="job-salary">${escapeHtml(job.salaryRaw)}</span>` : ''}
+                  ${displaySalary ? `<span class="job-salary">${escapeHtml(displaySalary)}</span>` : ''}
                 </div>
                 <div class="job-row1-right">
                   <span class="badge ${badgeCls}">${escapeHtml(statusLabel)}</span>
@@ -932,8 +930,6 @@ function renderProfileForm(profile, forceOverwrite = false) {
   tagInputs.skills?.setTags(p.skills || [], { notify: false });
 
   els.pfAllowRemote.checked = Boolean(p.allowRemote);
-  els.pfMinSalary.value = p.minSalaryK > 0 ? String(p.minSalaryK) : '';
-  els.pfMaxSalary.value = p.maxSalaryK > 0 ? String(p.maxSalaryK) : '';
   els.pfExperience.value =
     p.experienceYears !== null && p.experienceYears !== undefined && p.experienceYears !== ''
       ? String(p.experienceYears)
@@ -986,19 +982,10 @@ async function handleSaveProfile(event) {
     return;
   }
 
-  const minSalaryK = clamp(Number(els.pfMinSalary.value || 0), 0, 500, 0);
-  const maxSalaryK = clamp(Number(els.pfMaxSalary.value || 0), 0, 500, 0);
-  if (minSalaryK > 0 && maxSalaryK > 0 && maxSalaryK < minSalaryK) {
-    showProfileFeedback(`期望最高月薪（${maxSalaryK}K）不能低于最低月薪（${minSalaryK}K）`, false);
-    return;
-  }
-
   const payload = {
     targetPositions,
     targetCities: parseKeywordList(els.pfCities.value),
     allowRemote: els.pfAllowRemote.checked,
-    minSalaryK,
-    maxSalaryK,
     skills: parseKeywordList(els.pfSkills.value),
     experienceYears:
       els.pfExperience.value.trim() === ''
@@ -1363,7 +1350,7 @@ function renderRecordsList() {
       const itemCls = getRecordItemClass(status);
       const selectCls = getRecordSelectSemanticClass(status);
 
-      const subParts = [rec.company, rec.city, rec.salaryRaw]
+      const subParts = [rec.company, rec.city, sanitizeDisplaySalary(rec.salaryRaw)]
         .map((v) => cleanText(v))
         .filter(Boolean);
       if (typeof rec.score === 'number') {
@@ -2168,8 +2155,6 @@ function bindEvents() {
   els.formProfile.addEventListener('submit', handleSaveProfile);
   const profileInputs = [
     els.pfAllowRemote,
-    els.pfMinSalary,
-    els.pfMaxSalary,
     els.pfExperience,
     els.pfEducation,
     els.pfNote

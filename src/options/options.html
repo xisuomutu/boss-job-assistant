@@ -110,35 +110,37 @@
             <ul class="conflict-list" id="opt-conflict-list"></ul>
           </section>
 
-          <!-- 1. 6 维权重与阈值 -->
+          <!-- 1. 5 维权重与阈值 -->
           <section class="opt-card" id="sec-weights">
             <div class="sec-head">
               <div>
-                <h2 class="sec-title">1. 六维匹配权重与双阈值</h2>
-                <p class="sec-desc">系统会自动将六项权重归一化为 100% 进行加权计分；支持一键切换常用求职策略预设，禁止全部设为 0。</p>
+                <h2 class="sec-title">1. 五维匹配权重与双阈值</h2>
+                <p class="sec-desc">系统会自动将五项权重归一化为 100% 进行加权计分；支持一键切换常用求职策略预设，禁止全部设为 0。</p>
               </div>
-              <div class="preset-pills" role="group" aria-label="六维权重策略预设">
+              <div class="preset-pills" role="group" aria-label="五维权重策略预设">
                 <button type="button" class="btn btn-soft btn-xs" id="btn-reset-weights" data-preset="balanced">均衡默认</button>
                 <button type="button" class="btn btn-outline btn-xs" id="btn-preset-tech" data-preset="tech">技术栈优先</button>
                 <button type="button" class="btn btn-outline btn-xs" id="btn-preset-strict-title" data-preset="strictTitle">精准卡岗名</button>
               </div>
             </div>
 
-            <!-- 六色堆叠占比彩条 + 六色图例 -->
+            <div class="boss-salary-tip mb-12" role="note">
+              <strong>薪资范围筛选提示：</strong>由于 BOSS 网页端对薪资数字做了字体加密，本插件已精简为 5 维匹配；如需按薪资筛选，请直接先在 <strong>BOSS 职位页顶部的「薪资待遇」筛选栏</strong> 中选定范围。
+            </div>
+
+            <!-- 五色堆叠占比彩条 + 五色图例 -->
             <div class="stacked-bar-wrap">
-              <div class="stacked-bar" id="weight-stacked-bar" role="img" aria-label="六维权重实时占比条">
-                <div class="stacked-seg seg-position" data-seg="position" style="width: 20%"></div>
-                <div class="stacked-seg seg-city" data-seg="city" style="width: 10%"></div>
-                <div class="stacked-seg seg-salary" data-seg="salary" style="width: 15%"></div>
-                <div class="stacked-seg seg-skills" data-seg="skills" style="width: 30%"></div>
+              <div class="stacked-bar" id="weight-stacked-bar" role="img" aria-label="五维权重实时占比条">
+                <div class="stacked-seg seg-position" data-seg="position" style="width: 25%"></div>
+                <div class="stacked-seg seg-city" data-seg="city" style="width: 15%"></div>
+                <div class="stacked-seg seg-skills" data-seg="skills" style="width: 35%"></div>
                 <div class="stacked-seg seg-experience" data-seg="experience" style="width: 15%"></div>
                 <div class="stacked-seg seg-education" data-seg="education" style="width: 10%"></div>
               </div>
               <div class="stacked-legend" id="weight-stacked-legend">
-                <span class="sl-item"><i class="sl-dot seg-position"></i>岗位 <strong id="wl-position">20.0%</strong></span>
-                <span class="sl-item"><i class="sl-dot seg-city"></i>城市 <strong id="wl-city">10.0%</strong></span>
-                <span class="sl-item"><i class="sl-dot seg-salary"></i>薪资 <strong id="wl-salary">15.0%</strong></span>
-                <span class="sl-item"><i class="sl-dot seg-skills"></i>技能 <strong id="wl-skills">30.0%</strong></span>
+                <span class="sl-item"><i class="sl-dot seg-position"></i>岗位 <strong id="wl-position">25.0%</strong></span>
+                <span class="sl-item"><i class="sl-dot seg-city"></i>城市 <strong id="wl-city">15.0%</strong></span>
+                <span class="sl-item"><i class="sl-dot seg-skills"></i>技能 <strong id="wl-skills">35.0%</strong></span>
                 <span class="sl-item"><i class="sl-dot seg-experience"></i>经验 <strong id="wl-experience">15.0%</strong></span>
                 <span class="sl-item"><i class="sl-dot seg-education"></i>学历 <strong id="wl-education">10.0%</strong></span>
               </div>
@@ -150,12 +152,12 @@
                   <div class="label-with-tip">
                     <span class="weight-color-dot seg-position" aria-hidden="true"></span>
                     <label for="w-position">岗位名称匹配</label>
-                    <button type="button" class="help-tip" data-tip="岗位标题与目标岗位关键词的匹配权重，数值越高该维度占比越大。例如：看重岗名精准命中可调高至 35，系统自动按六项总和归一化。" aria-label="岗位名称匹配权重说明">?</button>
+                    <button type="button" class="help-tip" data-tip="岗位标题与目标岗位关键词的匹配权重，数值越高该维度占比越大。例如：看重岗名精准命中可调高至 45，系统自动按五项总和归一化。" aria-label="岗位名称匹配权重说明">?</button>
                   </div>
-                  <span class="weight-pct" id="wp-position">20.0%</span>
+                  <span class="weight-pct" id="wp-position">25.0%</span>
                 </div>
                 <div class="weight-controls">
-                  <input type="range" class="weight-range range-position" id="wr-position" data-weight-range="position" min="0" max="100" step="1" value="20" aria-label="岗位名称匹配权重滑块">
+                  <input type="range" class="weight-range range-position" id="wr-position" data-weight-range="position" min="0" max="100" step="1" value="25" aria-label="岗位名称匹配权重滑块">
                   <input type="number" class="input input-sm weight-num" id="w-position" min="0" max="100" step="1">
                 </div>
               </div>
@@ -167,26 +169,11 @@
                     <label for="w-city">期望城市匹配</label>
                     <button type="button" class="help-tip" data-tip="职位所在城市与期望城市的匹配权重，未填期望城市时不参与降分。例如：仅接受本地办公可调高至 20；全国看机会可设为 0。" aria-label="期望城市匹配权重说明">?</button>
                   </div>
-                  <span class="weight-pct" id="wp-city">10.0%</span>
+                  <span class="weight-pct" id="wp-city">15.0%</span>
                 </div>
                 <div class="weight-controls">
-                  <input type="range" class="weight-range range-city" id="wr-city" data-weight-range="city" min="0" max="100" step="1" value="10" aria-label="期望城市匹配权重滑块">
+                  <input type="range" class="weight-range range-city" id="wr-city" data-weight-range="city" min="0" max="100" step="1" value="15" aria-label="期望城市匹配权重滑块">
                   <input type="number" class="input input-sm weight-num" id="w-city" min="0" max="100" step="1">
-                </div>
-              </div>
-
-              <div class="weight-item" data-dim-card="salary">
-                <div class="weight-head">
-                  <div class="label-with-tip">
-                    <span class="weight-color-dot seg-salary" aria-hidden="true"></span>
-                    <label for="w-salary">薪资区间匹配</label>
-                    <button type="button" class="help-tip" data-tip="岗位月薪区间与个人期望月薪的匹配权重，支持年薪与 13~16 薪自动折算。例如：对薪资敏感可调高至 25，面议岗位按未知不盲给满分。" aria-label="薪资区间匹配权重说明">?</button>
-                  </div>
-                  <span class="weight-pct" id="wp-salary">15.0%</span>
-                </div>
-                <div class="weight-controls">
-                  <input type="range" class="weight-range range-salary" id="wr-salary" data-weight-range="salary" min="0" max="100" step="1" value="15" aria-label="薪资区间匹配权重滑块">
-                  <input type="number" class="input input-sm weight-num" id="w-salary" min="0" max="100" step="1">
                 </div>
               </div>
 
@@ -195,12 +182,12 @@
                   <div class="label-with-tip">
                     <span class="weight-color-dot seg-skills" aria-hidden="true"></span>
                     <label for="w-skills">核心技能匹配</label>
-                    <button type="button" class="help-tip" data-tip="岗位标题、标签与职责命中您核心技能词的权重（默认最高 30）。例如：技术栈驱动型岗位建议保持 30~40，职能岗可适当调低至 15。" aria-label="核心技能匹配权重说明">?</button>
+                    <button type="button" class="help-tip" data-tip="岗位标题、标签与职责命中您核心技能词的权重（默认最高 35）。例如：技术栈驱动型岗位建议保持 35~50，职能岗可适当调低至 15。" aria-label="核心技能匹配权重说明">?</button>
                   </div>
-                  <span class="weight-pct" id="wp-skills">30.0%</span>
+                  <span class="weight-pct" id="wp-skills">35.0%</span>
                 </div>
                 <div class="weight-controls">
-                  <input type="range" class="weight-range range-skills" id="wr-skills" data-weight-range="skills" min="0" max="100" step="1" value="30" aria-label="核心技能匹配权重滑块">
+                  <input type="range" class="weight-range range-skills" id="wr-skills" data-weight-range="skills" min="0" max="100" step="1" value="35" aria-label="核心技能匹配权重滑块">
                   <input type="number" class="input input-sm weight-num" id="w-skills" min="0" max="100" step="1">
                 </div>
               </div>
@@ -287,10 +274,6 @@
                   <button type="button" class="help-tip" data-tip="勾选后，职位必须在期望城市列表内（若已勾选接受远程，远程岗也算满足）。例如：期望填「成都」，上海的普通驻场岗位会直接跳过。" aria-label="必须命中期望城市说明">?</button>
                 </div>
                 <div class="check-tip-row">
-                  <label class="check-item"><input type="checkbox" id="req-salary"><span>必须满足期望薪资</span></label>
-                  <button type="button" class="help-tip" data-tip="勾选后，岗位月薪上限必须达到您的期望最低月薪，薪资不足直接跳过。例如：期望最低 25K，遇到 15-20K 的岗位即使其他全满分也不会自动打招呼。" aria-label="必须满足期望薪资说明">?</button>
-                </div>
-                <div class="check-tip-row">
                   <label class="check-item"><input type="checkbox" id="req-experience"><span>必须满足经验要求</span></label>
                   <button type="button" class="help-tip" data-tip="勾选后，您的工作年限必须满足岗位最低经验要求（经验不限视为满足）。例如：您填 2 年经验，要求「5-10年」的岗位会被直接过滤。" aria-label="必须满足经验要求说明">?</button>
                 </div>
@@ -300,7 +283,7 @@
                 </div>
                 <div class="check-tip-row">
                   <label class="check-item"><input type="checkbox" id="req-strict-missing"><span>严格缺失策略（必需项字段缺失时标「待确认」不盲发）</span></label>
-                  <button type="button" class="help-tip" data-tip="勾选后，当必需项对应字段缺失（如薪资面议、缺职责描述）时标为「待确认」而不直接拒或盲发。例如：要求必备技能「PyTorch」但 JD 未加载出正文时，安全标待确认。" aria-label="严格缺失策略说明">?</button>
+                  <button type="button" class="help-tip" data-tip="勾选后，当必需项对应字段缺失（如学历缺失、缺职责描述）时标为「待确认」而不直接拒或盲发。例如：要求必备技能「PyTorch」但 JD 未加载出正文时，安全标待确认。" aria-label="严格缺失策略说明">?</button>
                 </div>
               </div>
               <div class="field mt-10">
@@ -342,14 +325,6 @@
                     <button type="button" class="help-tip" data-tip="明确不考虑的工作城市列表（逗号分隔），不可与求职条件中的期望城市重叠。例如：填「东莞, 惠州」，命中该城市的岗位全部排除。" aria-label="排除城市说明">?</button>
                   </div>
                   <input type="text" class="input" id="exc-cities" placeholder="例如：某不考虑城市">
-                </div>
-                <div class="field">
-                  <div class="label-with-tip">
-                    <label class="field-label" for="exc-min-salary">最低月薪底线 (K，0 表示不限)</label>
-                    <button type="button" class="help-tip" data-tip="一票否决的薪资红线（单位 K），岗位月薪上限低于此值即直接排除，填 0 关闭。例如：填 15 时，标价「10-14K」的岗位会直接标已排除。" aria-label="最低月薪底线说明">?</button>
-                  </div>
-                  <input type="number" class="input" id="exc-min-salary" min="0" max="500" step="1">
-                  <span class="field-hint">岗位薪资上限低于此底线将直接排除。</span>
                 </div>
                 <div class="field">
                   <div class="label-with-tip">
@@ -636,10 +611,21 @@
           <button type="button" class="btn btn-icon" id="btn-close-guide" aria-label="关闭使用说明">×</button>
         </div>
         <div class="opt-guide-body" id="opt-guide-body">
+          <section class="guide-important-notice" role="note" aria-label="使用前重要提醒">
+            <div class="guide-important-head">
+              <span class="guide-important-badge">重要提醒</span>
+              <h3 class="guide-important-title">使用前必看（请务必留意以下两条）</h3>
+            </div>
+            <ol class="guide-important-list">
+              <li><strong>每个账号每天最多投递 150 份</strong>：BOSS 直聘单个账号每日最多可沟通约 <strong>150</strong> 位 HR，达到平台上限后当日将无法继续发起新沟通；建议将下方「本次执行沟通上限」保持在 <strong>150</strong> 以内。</li>
+              <li><strong>薪资范围请直接在 BOSS 页面填写</strong>：由于 BOSS 网页端对薪资数字做了字体加密，本插件已精简为 <strong>5 维匹配</strong>；启动前请先在 <strong>BOSS 职位页顶部的「薪资待遇」筛选栏</strong> 选好您的期望薪资范围。</li>
+            </ol>
+          </section>
+
           <section class="guide-sec">
             <h3>五大配置分区一览</h3>
             <ul class="guide-list">
-              <li><strong>1. 权重与阈值</strong>：使用策略预设、六色占比彩条与滑块快速调整 6 维匹配权重；设置候选最低分、自动沟通最低分与详情完整度门槛。</li>
+              <li><strong>1. 权重与阈值</strong>：使用策略预设、五色占比彩条与滑块快速调整 5 维匹配权重；设置候选最低分、自动沟通最低分与详情完整度门槛。</li>
               <li><strong>2. 必需与排除</strong>：排除项拥有最高优先级，命中即跳过；必需项信息缺失时遵循严格策略标为「待确认」，绝不盲发。</li>
               <li><strong>3. 规则词典别名</strong>：控制是否启用内置岗位同义词展开，并可补充自定义岗位、技能与城市别名（每行 <code>标准词=别名1,别名2</code>）。</li>
               <li><strong>4. 执行限额与高级</strong>：配置每日上限（≤300）、随机冷却间隔（≥20.0s）及折叠区「高级执行参数」（本次沟通上限 1~150、空滚上限、弱网超时等）。</li>
@@ -650,8 +636,8 @@
             <h3>高效操作小技巧</h3>
             <ul class="guide-list">
               <li><strong>悬停看 <code>?</code> 举例</strong>：把鼠标移到任意设置项旁的 <strong><code>?</code></strong> 问号上（或键盘聚焦），即可查看该参数的解释与具体举例。</li>
-              <li><strong>未保存提醒与一键保存</strong>：修改任意参数后，左侧对应分区会亮起琥珀小圆点，底部自动滑出毛玻璃悬浮栏，支持一键「保存全部变更」或「放弃更改」。</li>
-              <li><strong>冲突项点击定位</strong>：若左侧校验胶囊提示存在冲突，点击告警区任意冲突项即可平滑滚动定位到问题字段并脉冲高亮。</li>
+              <li><strong>未保存提醒与一键保存</strong>：修改任意参数后，左侧对应分区会亮起琥珀小圆点，底部自动滑出吸底保存栏，支持一键「保存全部变更」或「放弃更改」。</li>
+              <li><strong>冲突项点击定位</strong>：若左侧校验胶囊提示存在冲突，点击告警区任意冲突项即可平滑滚动定位到问题字段并高亮提示。</li>
             </ul>
           </section>
           <div id="opt-guide-disclaimer-slot"></div>

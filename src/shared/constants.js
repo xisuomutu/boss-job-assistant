@@ -219,8 +219,6 @@ export const DEFAULT_PROFILE = Object.freeze({
   targetPositions: Object.freeze([]),
   targetCities: Object.freeze([]),
   allowRemote: false,
-  minSalaryK: 0,
-  maxSalaryK: 0,
   skills: Object.freeze([]),
   experienceYears: null,
   education: 'unlimited',
@@ -230,21 +228,19 @@ export const DEFAULT_PROFILE = Object.freeze({
   updatedAt: null
 });
 
-/** 默认匹配规则（6 维权重自动归一化，双阈值 55/70，完整度 70%） */
+/** 默认匹配规则（5 维权重自动归一化，双阈值 55/70，完整度 70%；薪资请直接在 BOSS 页面筛选） */
 export const DEFAULT_RULES = Object.freeze({
   enableBuiltinPositionAliases: true,
   weights: Object.freeze({
-    position: 20,
-    city: 10,
-    salary: 15,
-    skills: 30,
+    position: 25,
+    city: 15,
+    skills: 35,
     experience: 15,
     education: 10
   }),
   required: Object.freeze({
     position: true,
     city: false,
-    salary: false,
     experience: false,
     education: false,
     skills: Object.freeze([]),
@@ -256,8 +252,7 @@ export const DEFAULT_RULES = Object.freeze({
     descriptionKeywords: Object.freeze([]),
     cities: Object.freeze([]),
     workModes: Object.freeze(['兼职', '实习', '外包']),
-    manualJobIds: Object.freeze([]),
-    minSalaryFloorK: 0
+    manualJobIds: Object.freeze([])
   }),
   thresholds: Object.freeze({
     candidateMinScore: 55,

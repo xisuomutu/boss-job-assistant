@@ -1,6 +1,7 @@
 /**
- * 纯规则、可解释、100% 确定性的 6 维职位匹配与评分引擎
- * 严格判定顺序：有效可解析 → 排除项最高优先 → 必需项与严格缺失策略 → 去重状态 → 6 维评分 → 完整度 → 双阈值
+ * 纯规则、可解释、100% 确定性的 5 维职位匹配与评分引擎（岗位/城市/技能/经验/学历）
+ * 严格判定顺序：有效可解析 → 排除项最高优先 → 必需项与严格缺失策略 → 去重状态 → 5 维评分 → 完整度 → 双阈值
+ * 注：薪资范围请直接在 BOSS 页面顶部「薪资待遇」筛选栏设置
  */
 
 import {
@@ -19,25 +20,23 @@ import { clamp, matchTermWithBoundary, parseKeywordList } from '../shared/utils.
 import { checkDeduplication } from './deduplicator.js';
 import { normalizeJob } from './job-normalizer.js';
 
-const DIMENSION_KEYS = ['position', 'city', 'salary', 'skills', 'experience', 'education'];
+const DIMENSION_KEYS = ['position', 'city', 'skills', 'experience', 'education'];
 
 const MISSING_FIELD_LABELS = Object.freeze({
   title: '职位名',
   company: '公司名',
   city: '城市',
-  salary: '薪资',
   experience: '经验要求',
   education: '学历要求',
   description: '职位描述'
 });
 
 const COMPLETENESS_WEIGHTS = Object.freeze({
-  title: 10,
-  company: 10,
+  title: 15,
+  company: 15,
   city: 10,
-  salary: 15,
-  experience: 10,
-  education: 10,
+  experience: 12,
+  education: 13,
   description: 35
 });
 
@@ -60,7 +59,7 @@ export function validateRulesConflict(profile = {}, rules = {}) {
     }
   }
   if (weightSum <= 0) {
-    errors.push('6 维评分权重之和不能为 0，请至少为一个维度设置正权重');
+    errors.push('5 维评分权重之和不能为 0，请至少为一个维度设置正权重');
   }
 
   const thresholds = rules?.thresholds || DEFAULT_RULES.thresholds;
@@ -130,16 +129,6 @@ export function validateRulesConflict(profile = {}, rules = {}) {
     }
   }
 
-  const minSalaryK = Number(profile?.minSalaryK || 0);
-  const maxSalaryK = Number(profile?.maxSalaryK || 0);
-  const salaryFloorK = Number(rules?.exclude?.minSalaryFloorK || 0);
-  if (minSalaryK > 0 && maxSalaryK > 0 && maxSalaryK < minSalaryK) {
-    errors.push(`期望薪资倒挂：最高薪资(${maxSalaryK}K)不能低于最低薪资(${minSalaryK}K)`);
-  }
-  if (maxSalaryK > 0 && salaryFloorK > maxSalaryK) {
-    errors.push(`规则冲突：排除薪资底线(${salaryFloorK}K)高于期望最高薪资(${maxSalaryK}K)`);
-  }
-
   const excludeModes = parseKeywordList(rules?.exclude?.workModes || []);
   if (profile?.allowRemote && excludeModes.includes('远程')) {
     warnings.push('已勾选接受远程办公，但排除工作方式中包含「远程」（排除项优先）');
@@ -181,7 +170,6 @@ function computeCompleteness(job) {
   if (job.title) score += COMPLETENESS_WEIGHTS.title;
   if (job.company) score += COMPLETENESS_WEIGHTS.company;
   if (job.city) score += COMPLETENESS_WEIGHTS.city;
-  if (job.salary?.known) score += COMPLETENESS_WEIGHTS.salary;
   if (job.experience?.known) score += COMPLETENESS_WEIGHTS.experience;
   if (job.education?.known) score += COMPLETENESS_WEIGHTS.education;
   if (job.description && job.description.length >= 15) score += COMPLETENESS_WEIGHTS.description;
@@ -256,72 +244,6 @@ function evaluateCityDim(job, profile, customAliases) {
     return { configured: true, rawScore: 90, satisfied: true, missing: false, matched: ['远程'], reason: '岗位支持远程办公' };
   }
   return { configured: true, rawScore: 0, satisfied: false, missing: false, matched: [], reason: `城市不匹配（岗位：${job.city}）` };
-}
-
-function evaluateSalaryDim(job, profile) {
-  const minExp = Number(profile?.minSalaryK || 0);
-  const maxExp = Number(profile?.maxSalaryK || 0);
-  if (minExp <= 0 && maxExp <= 0) {
-    return {
-      configured: false,
-      rawScore: null,
-      satisfied: true,
-      missing: !job.salary?.known,
-      matched: [],
-      reason: '未限制期望薪资（不参与计分）'
-    };
-  }
-  if (!job.salary?.known) {
-    return {
-      configured: true,
-      rawScore: 0,
-      satisfied: false,
-      missing: true,
-      matched: [],
-      reason: job.salary?.negotiable ? '薪资面议（无法判定）' : '薪资信息缺失'
-    };
-  }
-
-  const jMin = job.salary.effectiveMinK ?? job.salary.minK;
-  const jMax = job.salary.effectiveMaxK ?? job.salary.maxK;
-  const targetFloor = minExp > 0 ? minExp : maxExp;
-
-  if (jMin >= targetFloor) {
-    return {
-      configured: true,
-      rawScore: 100,
-      satisfied: true,
-      missing: false,
-      matched: [job.salaryRaw],
-      reason: `薪资满足期望（折合 ${jMin}-${jMax}K）`
-    };
-  }
-  if (jMax >= targetFloor) {
-    const mid = (jMin + jMax) / 2;
-    const score =
-      mid >= targetFloor
-        ? 85
-        : Math.round(55 + 25 * ((jMax - targetFloor) / Math.max(1, jMax - jMin)));
-    return {
-      configured: true,
-      rawScore: clamp(score, 55, 85, 70),
-      satisfied: true,
-      missing: false,
-      matched: [job.salaryRaw],
-      reason: `薪资区间覆盖最低期望（折合 ${jMin}-${jMax}K）`
-    };
-  }
-
-  const ratio = targetFloor > 0 ? jMax / targetFloor : 0;
-  const lowScore = ratio >= 0.85 ? Math.round(ratio * 45) : Math.round(ratio * 35);
-  return {
-    configured: true,
-    rawScore: clamp(lowScore, 0, 44, 0),
-    satisfied: false,
-    missing: false,
-    matched: [],
-    reason: `薪资上限(${jMax}K)低于期望最低(${targetFloor}K)`
-  };
 }
 
 function evaluateSkillsDim(job, profile, rules) {
@@ -570,15 +492,7 @@ export function evaluateJob(rawJob, profile = {}, rules = {}, recordLookup = {})
     }
   }
 
-  const minSalaryFloorK = Number(ex.minSalaryFloorK || 0);
-  if (minSalaryFloorK > 0 && job.salary.known) {
-    const upperK = Math.max(job.salary.maxK ?? 0, job.salary.effectiveMaxK ?? 0);
-    if (upperK < minSalaryFloorK) {
-      excludeReasons.push(`薪资上限(${upperK}K)低于排除底线(${minSalaryFloorK}K)`);
-    }
-  }
-
-  // 3. 6 维评分（始终计算以提供完整可解释明细）
+  // 3. 5 维评分（始终计算以提供完整可解释明细）
   const dimRawResults = {
     position: evaluatePositionDim(
       job,
@@ -587,7 +501,6 @@ export function evaluateJob(rawJob, profile = {}, rules = {}, recordLookup = {})
       effectiveRules.enableBuiltinPositionAliases
     ),
     city: evaluateCityDim(job, profile, effectiveRules.customAliases),
-    salary: evaluateSalaryDim(job, profile),
     skills: evaluateSkillsDim(job, profile, effectiveRules),
     experience: evaluateExperienceDim(job, profile),
     education: evaluateEducationDim(job, profile)
@@ -645,7 +558,6 @@ export function evaluateJob(rawJob, profile = {}, rules = {}, recordLookup = {})
   const requiredDimChecks = [
     { flag: req.position, key: 'position', label: '目标岗位' },
     { flag: req.city, key: 'city', label: '期望城市' },
-    { flag: req.salary, key: 'salary', label: '期望薪资' },
     { flag: req.experience, key: 'experience', label: '经验要求' },
     { flag: req.education, key: 'education', label: '学历要求' }
   ];

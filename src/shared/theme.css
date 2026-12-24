@@ -1235,6 +1235,101 @@ input[type="number"] {
   padding: 7px 0;
 }
 
+/* ================= 使用说明开头醒目关键提醒（高对比朱砂红纯色警戒条，零渐变零投影） ================= */
+.guide-important-notice {
+  margin: 0 0 14px;
+  padding: 11px 13px;
+  background: var(--red-soft);
+  border-top: 1px solid var(--red-border);
+  border-bottom: 1px solid var(--red-border);
+  border-left: 4px solid var(--red);
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guide-important-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.guide-important-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--red);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+:root[data-theme="dark"] .guide-important-badge {
+  background: #b93829;
+  color: #ffffff;
+}
+
+.guide-important-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--red);
+  line-height: 1.35;
+}
+
+.guide-important-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--font-kai);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.guide-important-list li strong {
+  color: var(--red);
+  font-weight: 700;
+}
+
+.pop-guide-body .guide-important-notice {
+  margin-bottom: 10px;
+  padding: 9px 10px;
+  gap: 6px;
+}
+
+.pop-guide-body .guide-important-title {
+  font-size: 12px;
+}
+
+.pop-guide-body .guide-important-list {
+  padding-left: 16px;
+  font-size: 11.5px;
+  gap: 5px;
+}
+
+.boss-salary-tip {
+  padding: 8px 11px;
+  border-left: 3px solid var(--amber);
+  background: var(--amber-soft);
+  color: var(--text-primary);
+  font-family: var(--font-kai);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.boss-salary-tip strong {
+  color: var(--amber);
+  font-weight: 700;
+}
+
 /* ================= 提示说明文字统一楷体 + 数字自动使用默认字体 ================= */
 .first-run-sub,
 .disclaimer-item-text,

@@ -25,6 +25,7 @@ import {
 import { createStorageAdapter } from '../shared/storage.js';
 import { cleanText, generateId } from '../shared/utils.js';
 import { buildJobIdentity } from '../engine/deduplicator.js';
+import { sanitizeDisplaySalary } from '../engine/job-normalizer.js';
 import { validateRulesConflict } from '../engine/matcher.js';
 import { computeStats } from '../engine/stats.js';
 
@@ -583,9 +584,27 @@ export function createBackgroundController({
             const recordsMap = await storage.getRecordsMap();
             const existing = recordsMap[jobKey] || {};
 
+            // 仅保留精简台账白名单字段，绝不写入 element / description / tags 等页面大对象，同时清理私用区乱码薪资
+            const resolvedCity = cleanText(
+              rawRec.city || rawRec.cityRaw || existing.city || existing.cityRaw || ''
+            );
+            const resolvedSalary = sanitizeDisplaySalary(
+              rawRec.salaryRaw !== undefined ? rawRec.salaryRaw : existing.salaryRaw
+            );
+            const resolvedScore =
+              typeof rawRec.score === 'number'
+                ? rawRec.score
+                : typeof existing.score === 'number'
+                  ? existing.score
+                  : null;
+            const resolvedCompleteness =
+              typeof rawRec.completeness === 'number'
+                ? rawRec.completeness
+                : typeof existing.completeness === 'number'
+                  ? existing.completeness
+                  : null;
+
             const merged = {
-              ...existing,
-              ...rawRec,
               jobKey,
               urlJobId: rawRec.urlJobId ?? existing.urlJobId ?? identity.urlJobId,
               domJobId: rawRec.domJobId ?? existing.domJobId ?? identity.domJobId,
@@ -594,9 +613,11 @@ export function createBackgroundController({
                 rawRec.fingerprintKey ?? existing.fingerprintKey ?? identity.fingerprintKey,
               title: cleanText(rawRec.title ?? existing.title ?? ''),
               company: cleanText(rawRec.company ?? existing.company ?? ''),
-              city: cleanText(rawRec.city ?? existing.city ?? ''),
-              salaryRaw: cleanText(rawRec.salaryRaw ?? existing.salaryRaw ?? ''),
+              city: resolvedCity,
+              salaryRaw: resolvedSalary,
               url: cleanText(rawRec.url ?? existing.url ?? ''),
+              score: resolvedScore,
+              completeness: resolvedCompleteness,
               status,
               reason:
                 rawRec.reason !== undefined
@@ -607,6 +628,24 @@ export function createBackgroundController({
               createdAt: existing.createdAt || rawRec.createdAt || now,
               updatedAt: now
             };
+
+            if (rawRec.sentAt || existing.sentAt) {
+              merged.sentAt = rawRec.sentAt || existing.sentAt;
+            }
+            if (rawRec.repliedAt || existing.repliedAt) {
+              merged.repliedAt = rawRec.repliedAt || existing.repliedAt;
+            }
+            if (rawRec.interviewAt || existing.interviewAt) {
+              merged.interviewAt = rawRec.interviewAt || existing.interviewAt;
+            }
+            if (typeof rawRec.note === 'string') {
+              merged.note = cleanText(rawRec.note).slice(0, 200);
+            } else if (typeof existing.note === 'string') {
+              merged.note = existing.note;
+            }
+            if (rawRec.replySource || existing.replySource) {
+              merged.replySource = rawRec.replySource || existing.replySource;
+            }
 
             if (status === JOB_STATUS.SENT && !merged.sentAt) {
               merged.sentAt = now;
