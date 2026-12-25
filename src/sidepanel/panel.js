@@ -194,8 +194,6 @@ const els = {
   toggleMasterSwitch: document.getElementById('toggle-master-switch'),
   masterSwitchHint: document.getElementById('master-switch-hint'),
   execIdleZone: document.getElementById('exec-idle-zone'),
-  idleEmergencyRow: document.getElementById('idle-emergency-row'),
-  btnEmergencyStopIdle: document.getElementById('btn-emergency-stop-idle'),
   execLiveZone: document.getElementById('exec-live-zone'),
   liveCountdownNum: document.getElementById('live-countdown-num'),
   liveSessionBadge: document.getElementById('live-session-badge'),
@@ -303,6 +301,8 @@ const state = {
   stats: null,
   profileDirty: false,
   savingMaster: false,
+  stoppingExec: false,
+  emergencyStopping: false,
 
   // 页面与执行状态快照（来自 Content Script）
   pageSnapshot: {
@@ -407,6 +407,20 @@ function reportActiveTabToLifecyclePort(tabId) {
   }
 }
 
+function handleConfigUpdatedEvent(payload) {
+  if (payload?.execConfig?.uiTheme) {
+    syncTheme(payload.execConfig.uiTheme);
+  }
+  if (payload?.onboarding) {
+    state.onboarding = { ...state.onboarding, ...payload.onboarding };
+    firstRunGate?.sync(state.onboarding);
+  }
+  refreshBackgroundState();
+  if (payload?.invalidateSession || payload?.reason === 'emergency_stop') {
+    refreshActiveTabStatus();
+  }
+}
+
 function connectLifecyclePort() {
   try {
     const port = chrome.runtime.connect({ name: PORT_NAMES.SIDEPANEL_LIFECYCLE });
@@ -416,14 +430,7 @@ function connectLifecyclePort() {
       if (message?.type === MSG.EVT_EXEC_UPDATE && message.payload) {
         applyExecSnapshot(message.payload);
       } else if (message?.type === MSG.EVT_CONFIG_UPDATED) {
-        if (message.payload?.execConfig?.uiTheme) {
-          syncTheme(message.payload.execConfig.uiTheme);
-        }
-        if (message.payload?.onboarding) {
-          state.onboarding = { ...state.onboarding, ...message.payload.onboarding };
-          firstRunGate?.sync(state.onboarding);
-        }
-        refreshBackgroundState();
+        handleConfigUpdatedEvent(message.payload);
       }
     });
 
@@ -615,7 +622,6 @@ function renderExecControls() {
   // 双态切换：空闲/完成/停止 vs 运行/冷却/滚动/暂停/阻断
   els.execIdleZone.hidden = isLiveZone;
   els.execLiveZone.hidden = !isLiveZone;
-  els.idleEmergencyRow.hidden = isLiveZone || !masterOn;
 
   els.btnScanPage.disabled = isActive || status === EXEC_STATUS.SCANNING;
   els.btnStartExec.disabled = isActive || !masterOn;
@@ -627,7 +633,8 @@ function renderExecControls() {
     els.btnPauseResume.textContent = '暂停';
     els.btnPauseResume.disabled = !isActive;
   }
-  els.btnStopExec.disabled = !(isActive || isPaused);
+  els.btnStopExec.disabled = state.stoppingExec || state.emergencyStopping || !(isActive || isPaused);
+  els.btnEmergencyStop.disabled = state.emergencyStopping;
 
   // 实时监控卡片状态与冷却倒计时（1 位小数）
   els.execLiveZone.classList.toggle('is-paused', status === EXEC_STATUS.PAUSED);
@@ -1695,7 +1702,7 @@ async function handleClearLogsOnly() {
 function applyExecSnapshot(snapshot) {
   if (!snapshot || typeof snapshot !== 'object') return;
   if (typeof snapshot.updatedAt === 'number' && snapshot.updatedAt > 0) {
-    const sig = `${snapshot.updatedAt}|${snapshot.status || ''}|${snapshot.cooldown?.remainingMs ?? ''}|${snapshot.counts?.scanned ?? ''}|${snapshot.counts?.sent ?? ''}`;
+    const sig = `${snapshot.updatedAt}|${snapshot.status || ''}|${snapshot.cooldown?.remainingMs ?? ''}|${snapshot.counts?.scanned ?? ''}|${snapshot.counts?.sent ?? ''}|${snapshot.blocker?.timestamp ?? ''}`;
     if (sig === state.lastSnapshotSignature) {
       return;
     }
@@ -2054,32 +2061,47 @@ async function handlePauseOrResume() {
 }
 
 async function handleStopExec() {
+  if (state.stoppingExec) return;
+  state.stoppingExec = true;
+  els.btnStopExec.disabled = true;
   els.startConfirmBox.hidden = true;
-  const res = await sendCommandToActiveTab(MSG.CMD_STOP_EXEC);
-  if (!res.ok) {
-    showToast(res.error || '停止执行失败', 'error');
-    return;
+  try {
+    const res = await sendCommandToActiveTab(MSG.CMD_STOP_EXEC);
+    if (!res.ok) {
+      showToast(res.error || '停止执行失败', 'error');
+      return;
+    }
+    if (res.data) applyExecSnapshot(res.data);
+    showToast('已停止本次自动执行', 'info');
+  } finally {
+    state.stoppingExec = false;
+    renderExecControls();
   }
-  if (res.data) applyExecSnapshot(res.data);
-  showToast('已停止本次自动执行', 'info');
 }
 
 async function handleEmergencyStop() {
+  if (state.emergencyStopping) return;
+  state.emergencyStopping = true;
+  els.btnEmergencyStop.disabled = true;
   els.startConfirmBox.hidden = true;
-  const res = await sendToBackground(MSG.CMD_EMERGENCY_STOP, {
-    reason: '用户在侧边栏点击紧急停止'
-  });
-  if (!res.ok) {
-    showToast(res.error || '紧急停止请求失败', 'error');
-    return;
+  try {
+    const res = await sendToBackground(MSG.CMD_EMERGENCY_STOP, {
+      reason: '用户在侧边栏点击紧急停止'
+    });
+    if (!res.ok) {
+      showToast(res.error || '紧急停止请求失败', 'error');
+      return;
+    }
+    if (res.data?.execConfig) {
+      state.execConfig = res.data.execConfig;
+    }
+    await refreshActiveTabStatus();
+    renderTopHeader();
+    showToast('已执行紧急停止：关闭总开关并中止全部活动任务', 'warn');
+  } finally {
+    state.emergencyStopping = false;
+    renderExecControls();
   }
-  if (res.data?.execConfig) {
-    state.execConfig = res.data.execConfig;
-  }
-  await refreshActiveTabStatus();
-  renderTopHeader();
-  renderExecControls();
-  showToast('已执行紧急停止：关闭总开关并中止全部活动任务', 'warn');
 }
 
 function toggleJobCardExpanded(summaryEl) {
@@ -2250,12 +2272,19 @@ function bindEvents() {
     showToast('状态已刷新', 'info');
   });
 
-  // 阻断横幅手工收起
+  // 阻断横幅手工收起（同步清空内容脚本内存中的 blocker，防止切页/重开后复活）
   els.btnDismissBlocker.addEventListener('click', () => {
-    if (state.manualBlocker) {
-      clearManualBlocker();
-    } else if (state.pageSnapshot.blocker) {
-      state.dismissedBlockerTs = state.pageSnapshot.blocker.timestamp || Date.now();
+    const hadManual = Boolean(state.manualBlocker);
+    const pageBlocker = state.pageSnapshot.blocker;
+    if (hadManual) {
+      state.manualBlocker = null;
+    }
+    if (pageBlocker) {
+      state.dismissedBlockerTs = pageBlocker.timestamp || Date.now();
+      state.pageSnapshot.blocker = null;
+      sendCommandToActiveTab(MSG.CMD_DISMISS_BLOCKER).catch(() => {});
+    }
+    if (hadManual || pageBlocker) {
       renderBlockerBanner();
     }
   });
@@ -2295,7 +2324,6 @@ function bindEvents() {
   els.btnPauseResume.addEventListener('click', handlePauseOrResume);
   els.btnStopExec.addEventListener('click', handleStopExec);
   els.btnEmergencyStop.addEventListener('click', handleEmergencyStop);
-  els.btnEmergencyStopIdle?.addEventListener('click', handleEmergencyStop);
 
   // 5 格快捷筛选计数器与下拉框双向联动
   els.filterCounters?.addEventListener('click', (event) => {
@@ -2397,14 +2425,7 @@ function bindEvents() {
       if (message?.type === MSG.EVT_EXEC_UPDATE && message.payload) {
         applyExecSnapshot(message.payload);
       } else if (message?.type === MSG.EVT_CONFIG_UPDATED) {
-        if (message.payload?.execConfig?.uiTheme) {
-          syncTheme(message.payload.execConfig.uiTheme);
-        }
-        if (message.payload?.onboarding) {
-          state.onboarding = { ...state.onboarding, ...message.payload.onboarding };
-          firstRunGate?.sync(state.onboarding);
-        }
-        refreshBackgroundState();
+        handleConfigUpdatedEvent(message.payload);
       }
     });
   }

@@ -56,8 +56,54 @@ export const EDUCATION_ALIASES = Object.freeze([
 
 /** 常见岗位别名词典（规范名 -> 别名列表） */
 export const POSITION_ALIASES = Object.freeze({
-  'AI算法工程师': ['算法工程师', '人工智能算法', '大模型算法', 'LLM算法', '多模态算法', '深度学习算法', '机器学习算法', 'AI研发'],
-  '大模型工程师': ['LLM工程师', '大模型应用开发', 'AI应用工程师', 'Agent工程师', 'AIGC工程师', 'RAG工程师'],
+  'AI算法工程师': [
+    '算法工程师',
+    '人工智能算法',
+    '大模型算法',
+    '大模型算法开发',
+    'LLM算法',
+    '多模态算法',
+    '深度学习算法',
+    '机器学习算法',
+    'AI研发',
+    '算法开发',
+    '算法开发工程师',
+    'AI算法',
+    'AI算法开发',
+    'AI算法部署',
+    'AI算法负责人',
+    '图像算法',
+    '视觉算法',
+    '语音算法',
+    '音频算法',
+    '感知算法',
+    '规控算法',
+    '推荐算法',
+    '搜索算法',
+    'NLP算法',
+    'CV算法'
+  ],
+  '大模型工程师': [
+    'LLM工程师',
+    '大模型应用开发',
+    '大模型开发',
+    '大模型开发工程师',
+    'AI应用工程师',
+    'AI应用开发',
+    'AI应用开发工程师',
+    'AI Agent开发',
+    'AI Agent工程师',
+    'Agent工程师',
+    'Agent开发',
+    'Agent开发工程师',
+    '智能体开发',
+    '智能体开发工程师',
+    '智能体工程师',
+    'AIGC工程师',
+    'AIGC开发',
+    'RAG工程师',
+    'RAG开发'
+  ],
   '前端开发工程师': ['前端工程师', 'Web前端', '前端开发', 'Frontend', 'Front-end', 'H5开发'],
   '后端开发工程师': ['后端工程师', '服务端开发', '后台开发', 'Backend', 'Back-end', 'Java开发', 'Go开发', 'Python后端'],
   '全栈工程师': ['全栈开发', 'Fullstack', 'Full-stack'],
@@ -226,13 +272,103 @@ export function expandTermWithAliases(term, aliasLookup) {
   return [...result];
 }
 
-/** 将原始城市字符串规整为标准城市名（如 "成都·武侯区·桂溪" -> "成都"） */
+/** 省份/大区/宏区域名集合（不作为普通城市前缀裁切，确保省份与排除区域名原样保留） */
+const NON_CITY_REGION_LABELS = new Set([
+  ...Object.keys(REGION_CITY_EXPANSION).filter((k) => k !== '吉林'),
+  '国外',
+  '境外',
+  '欧美',
+  '东南亚',
+  '中东',
+  '非洲'
+]);
+
+/** 判断无分隔符城市前缀之后的剩余文本是否属于典型中文详细地址成分 */
+const ADDRESS_REMAINDER_RE =
+  /(?:新区|高新区|经开区|开发区|自贸区|保税区|示范区|试验区|工业园区|工业园|科技园|产业园|软件园|创业园|创意园|信息园|商务区|高科|科技城|科学城|软件城|中心|广场|大厦|大楼|写字楼|办公楼|厂房|街道|大街|大道|工业区|园区|园|基地|国际|区|县|镇|乡|村|路|街|巷|号|栋|幢|座|楼|层|室|门|湾|谷|港|科技|公司|集团|有限|银行|医院|大学|学院|站)/;
+
+/** 兜底提取未收录城市名（形如 `某某市某某区...`） */
+const GENERIC_CITY_PREFIX_RE = /^([\u4e00-\u9fa5]{2,4}?)市([\u4e00-\u9fa5A-Za-z0-9]{2,})/;
+
+/** 构造内置地理城市前缀表（按别名长度降序，优先命中多字城市如乌鲁木齐/哈尔滨/呼和浩特/西双版纳） */
+const BUILTIN_GEO_CITY_PREFIXES = (() => {
+  const seen = new Set();
+  const entries = [];
+  const add = (alias, canonical) => {
+    const cleanAlias = String(alias || '').trim();
+    const cleanCanonical = String(canonical || '').trim();
+    if (!cleanAlias || !cleanCanonical) return;
+    const key = `${cleanAlias.toLowerCase()}=>${cleanCanonical}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    entries.push({ alias: cleanAlias, lower: cleanAlias.toLowerCase(), canonical: cleanCanonical });
+  };
+
+  for (const [canonical, variants] of Object.entries(CITY_ALIASES)) {
+    if (canonical === '远程') continue;
+    add(canonical, canonical);
+    for (const v of variants) add(v, canonical);
+  }
+
+  for (const cities of Object.values(REGION_CITY_EXPANSION)) {
+    for (const c of cities) {
+      if (NON_CITY_REGION_LABELS.has(c)) continue;
+      add(c, c);
+    }
+  }
+
+  entries.sort((a, b) => b.alias.length - a.alias.length);
+  return Object.freeze(entries);
+})();
+
+function buildGeoCityPrefixList(customCityAliases = {}) {
+  if (!customCityAliases || Object.keys(customCityAliases).length === 0) {
+    return BUILTIN_GEO_CITY_PREFIXES;
+  }
+  const extra = [];
+  for (const [rawCanonical, aliases] of Object.entries(customCityAliases)) {
+    const canonical = String(rawCanonical || '').trim().replace(/市$/, '');
+    if (!canonical) continue;
+    extra.push({ alias: canonical, lower: canonical.toLowerCase(), canonical });
+    const list = Array.isArray(aliases) ? aliases : String(aliases || '').split(/[,，、;；]+/);
+    for (const a of list) {
+      const cleanA = String(a || '').trim();
+      if (!cleanA) continue;
+      extra.push({ alias: cleanA, lower: cleanA.toLowerCase(), canonical });
+    }
+  }
+  return [...extra, ...BUILTIN_GEO_CITY_PREFIXES].sort((a, b) => b.alias.length - a.alias.length);
+}
+
+function matchGeoCityPrefix(text, prefixList) {
+  if (!text) return '';
+  const lowerText = text.toLowerCase();
+  for (const entry of prefixList) {
+    if (!lowerText.startsWith(entry.lower)) continue;
+    const rest = text.slice(entry.alias.length);
+    if (!rest) return entry.canonical;
+    if (rest.startsWith('省')) continue;
+    if (rest.startsWith('市')) return entry.canonical;
+    if (/^[·\-/\s,，(（]/.test(rest)) return entry.canonical;
+    if (ADDRESS_REMAINDER_RE.test(rest)) return entry.canonical;
+    if (/^[\u4e00-\u9fa5]{2,}$/.test(entry.alias) && rest.length >= 2) return entry.canonical;
+  }
+  return '';
+}
+
+/** 将原始城市字符串或无分隔符详细地址规整为标准城市名（如 "成都·武侯区·桂溪" / "重庆璧山区重庆日联科技产业园北门" -> "成都" / "重庆"） */
 export function normalizeCityName(rawCity, customCityAliases = {}) {
   if (!rawCity) return '';
   const cleaned = String(rawCity).trim();
   if (!cleaned) return '';
 
-  // 先取第一段（处理 "成都·武侯区·桂溪" / "北京-朝阳区" / "上海 浦东新区"）
+  // 1. 保留省份/区域名原样，避免被破坏（如 "新疆"、"广东"、"东北"、"海外"、"港澳台"）
+  const regionBase = cleaned.replace(/(?:维吾尔自治区|回族自治区|壮族自治区|自治区|特别行政区|省|地区)$/, '').trim();
+  if (NON_CITY_REGION_LABELS.has(cleaned) || (NON_CITY_REGION_LABELS.has(regionBase) && cleaned === `${regionBase}省`)) {
+    return cleaned;
+  }
+
+  // 2. 分隔符首段切分 + 完整别名精确命中（兼容 "成都·武侯区·桂溪" / "北京-朝阳区" / "上海 浦东新区" / "远程办公"）
   const primary = cleaned.split(/[·\-/\s,，]+/)[0].replace(/市$/, '').trim();
   const lookup = buildAliasLookup(CITY_ALIASES, customCityAliases);
   const lowerPrimary = primary.toLowerCase();
@@ -246,5 +382,28 @@ export function normalizeCityName(rawCity, customCityAliases = {}) {
       return canonical;
     }
   }
+
+  // 3. 无分隔符连续地址前缀匹配（按已知城市名长度降序，优先多字城市）
+  const prefixList = buildGeoCityPrefixList(customCityAliases);
+  const candidates = [primary, cleaned];
+  // 若以「XX省」开头且后接城市详细地址（如 "云南省昆明市呈贡区..."），补充去省前缀后的候选
+  const provStripped = cleaned.replace(/^(?:黑龙江|内蒙古|[\u4e00-\u9fa5]{2})省/, '').trim();
+  if (provStripped && provStripped !== cleaned) {
+    candidates.push(provStripped);
+  }
+
+  for (const cand of candidates) {
+    const matched = matchGeoCityPrefix(cand, prefixList);
+    if (matched) return matched;
+  }
+
+  // 4. 兜底提取未收录的「某某市某某区...」前缀城市名
+  for (const cand of candidates) {
+    const genericMatch = cand.match(GENERIC_CITY_PREFIX_RE);
+    if (genericMatch && genericMatch[1] && !NON_CITY_REGION_LABELS.has(genericMatch[1])) {
+      return genericMatch[1];
+    }
+  }
+
   return primary || cleaned;
 }

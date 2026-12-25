@@ -41,6 +41,7 @@ export const MSG = Object.freeze({
   CMD_EMERGENCY_STOP: 'CMD_EMERGENCY_STOP',       // 紧急停止（关闭总开关 + 停会话 + 关标识）
   CMD_HIGHLIGHT_JOB: 'CMD_HIGHLIGHT_JOB',         // 在页面滚动定位到对应职位卡片
   CMD_GET_PAGE_STATUS: 'CMD_GET_PAGE_STATUS',     // 查询当前标签页页面类型、登录态、执行态与扫描列表
+  CMD_DISMISS_BLOCKER: 'CMD_DISMISS_BLOCKER',     // 收起/清空内容脚本内存中的阻断或紧急停止告警态
 
   // Background -> Content / SidePanel 推送通知
   EVT_SIDEPANEL_STATE: 'EVT_SIDEPANEL_STATE',     // 侧边栏打开/关闭实时通知

@@ -19,7 +19,7 @@ import {
   normalizeCityName,
   resolveWorkModeCanonical
 } from '../shared/dictionaries.js';
-import { clamp, matchTermWithBoundary, parseKeywordList } from '../shared/utils.js';
+import { clamp, escapeRegex, matchTermWithBoundary, parseKeywordList } from '../shared/utils.js';
 import { checkDeduplication } from './deduplicator.js';
 import { normalizeJob } from './job-normalizer.js';
 
@@ -218,6 +218,31 @@ function computeCompleteness(job) {
   return clamp(score, 0, 100, 0);
 }
 
+const POSITION_INSERT_TOKENS = '(?:开发|研发|部署|高级|资深|主任|首席|专家|架构|集成|工程)';
+
+/**
+ * 受控岗位插词变体匹配（仅在启用内置岗位同义词展开时生效）：
+ * 目标词以 `工程师` 结尾且前缀 stem 长度 >= 2 时，允许中间插入 1~2 个常见技术/职级词
+ * （支持可选空格/短横线，并对英文前缀保持词边界保护），防止遗漏同时绝不放行泛词。
+ */
+function matchControlledPositionVariant(title, target) {
+  const cleanTitle = String(title || '').trim();
+  const cleanTarget = String(target || '').trim();
+  if (!cleanTitle || !cleanTarget || !cleanTarget.endsWith('工程师')) return false;
+
+  const stem = cleanTarget.slice(0, -'工程师'.length).trim();
+  if (stem.length < 2) return false;
+
+  const leftBoundary = /^[A-Za-z0-9_]/.test(stem) ? '(?<![A-Za-z0-9_.])' : '';
+  const escapedStem = escapeRegex(stem);
+  const sep = '[\\s\\-_/·]*';
+  const regex = new RegExp(
+    `${leftBoundary}${escapedStem}(?:${sep}${POSITION_INSERT_TOKENS}){1,2}${sep}工程师`,
+    'i'
+  );
+  return regex.test(cleanTitle);
+}
+
 function evaluatePositionDim(job, profile, customAliases, enableBuiltinPositionAliases = true) {
   const targets = parseKeywordList(profile?.targetPositions || []);
   if (targets.length === 0) {
@@ -243,6 +268,11 @@ function evaluatePositionDim(job, profile, customAliases, enableBuiltinPositionA
     if (aliasHitInTitle) {
       bestScore = Math.max(bestScore, 90);
       matched.push(`${target}(${aliasHitInTitle})`);
+      continue;
+    }
+    if (enableBuiltinPositionAliases && matchControlledPositionVariant(job.title, target)) {
+      bestScore = Math.max(bestScore, 90);
+      matched.push(`${target}(标题变体)`);
       continue;
     }
     const bodyHit = variants.find((v) => matchTermWithBoundary(bodyText, v));

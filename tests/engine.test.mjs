@@ -73,6 +73,7 @@ import {
   scrollJobListDown,
   verifyDetailMatchesCard
 } from '../src/content/page-adapter.js';
+import { SELECTORS } from '../src/content/selectors.js';
 import { createBadgeOverlay } from '../src/content/badge-overlay.js';
 import { createAutoExecutor } from '../src/content/executor.js';
 
@@ -3901,5 +3902,426 @@ test('59. 排除工作方式别名（劳务派遣）、排除省份/大区展开
   assert.ok(
     warningCheck.warnings.some((w) => w.includes('量化') && w.includes('GPU')),
     `应提示排除职责词包含高频通用词，实际：${JSON.stringify(warningCheck.warnings)}`
+  );
+});
+
+test('60. normalizeCityName 无分隔符连续中文详细地址提取、多字城市优先、省份保留与指纹去重一致性', () => {
+  // A. 12/25 真实日志全部连续详细地址精准归整
+  assert.equal(normalizeCityName('重庆璧山区重庆日联科技产业园北门'), '重庆');
+  assert.equal(normalizeCityName('昆明呈贡区国家管网云南公司1'), '昆明');
+  assert.equal(
+    normalizeCityName('北京密云区北京鸿锐嘉科技股份有限公司鸿讯基业办公楼二层'),
+    '北京'
+  );
+  assert.equal(normalizeCityName('重庆两江新区两江盛景21楼'), '重庆');
+  assert.equal(normalizeCityName('重庆两江新区互联网产业园13栋17楼'), '重庆');
+  assert.equal(normalizeCityName('重庆中华'), '重庆');
+  assert.equal(normalizeCityName('重庆凉井工业园标准厂房'), '重庆');
+  assert.equal(normalizeCityName('重庆两江产运'), '重庆');
+  assert.equal(normalizeCityName('北京中关村'), '北京');
+  assert.equal(normalizeCityName('上海张江'), '上海');
+
+  // B. 多字城市长度降序优先与带省前缀/未收录兜底
+  assert.equal(normalizeCityName('乌鲁木齐新市区科学一街12号'), '乌鲁木齐');
+  assert.equal(normalizeCityName('哈尔滨市南岗区学府路52号'), '哈尔滨');
+  assert.equal(normalizeCityName('呼和浩特赛罕区呼伦贝尔南路8号'), '呼和浩特');
+  assert.equal(normalizeCityName('石家庄裕华区槐安东路100号'), '石家庄');
+  assert.equal(normalizeCityName('云南省昆明市呈贡区彩云南路'), '昆明');
+  assert.equal(normalizeCityName('某某市某某区科技园3栋'), '某某');
+
+  // C. 自定义城市别名支持连续地址前缀
+  assert.equal(normalizeCityName('广佛千灯湖金融高新区', { 广州: ['广佛', '大湾区'] }), '广州');
+
+  // D. 省份与大区名保持原样不被破坏
+  for (const region of ['新疆', '广东', '东北', '海外', '港澳台']) {
+    assert.equal(normalizeCityName(region), region, `区域名 ${region} 应原样保留`);
+  }
+
+  // E. 门牌号写法微差不破坏指纹去重，且精准命中期望/排除城市
+  const id1 = buildJobIdentity({
+    title: 'AI算法工程师',
+    company: '星辰科技',
+    cityRaw: '重庆两江新区两江盛景21楼'
+  });
+  const id2 = buildJobIdentity({
+    title: 'AI算法工程师',
+    company: '星辰科技',
+    cityRaw: '重庆两江新区互联网产业园13栋17楼'
+  });
+  assert.equal(id1.fingerprint, id2.fingerprint, '同城不同门牌详细地址应归整为相同城市并生成一致指纹');
+
+  const cqProfile = makeBaseProfile({ targetCities: ['重庆'], targetPositions: ['AI算法工程师'] });
+  const cqEval = evaluateJob(
+    makeGoodJob({ cityRaw: '重庆璧山区重庆日联科技产业园北门' }),
+    cqProfile,
+    makeBaseRules(),
+    {}
+  );
+  assert.equal(cqEval.city, '重庆');
+  assert.equal(cqEval.dimensions.city.rawScore, 100);
+  assert.equal(cqEval.status, JOB_STATUS.READY);
+});
+
+test('61. 岗位别名扩充与受控插词变体匹配（覆盖 12/25 漏杀样本，严守不误杀泛词红线，关闭开关回退字面）', () => {
+  assert.equal(MSG.CMD_DISMISS_BLOCKER, 'CMD_DISMISS_BLOCKER');
+
+  const profile = makeBaseProfile({
+    targetPositions: ['算法工程师', 'ai应用工程师'],
+    targetCities: [],
+    skills: [],
+    experienceYears: null,
+    education: 'unlimited'
+  });
+  const rulesOn = makeBaseRules({ enableBuiltinPositionAliases: true });
+  const rulesOff = makeBaseRules({ enableBuiltinPositionAliases: false });
+
+  // A. 12/25 真实日志中被漏杀的 9 类核心 AI/算法岗全部命中（90 分，satisfied: true）
+  const shouldMatchTitles = [
+    'AI应用开发工程师',
+    'AI Agent开发工程师',
+    '智能体开发工程师',
+    '大模型开发工程师',
+    '高级算法开发工程师',
+    'AI算法部署工程师',
+    '图像算法高级工程师',
+    '感知算法主任工程师',
+    'AI算法负责人'
+  ];
+  for (const title of shouldMatchTitles) {
+    const res = evaluateJob(
+      makeGoodJob({
+        title,
+        description: '负责核心AI算法与大模型应用系统工程落地，要求具备良好编码能力与项目经验。'
+      }),
+      profile,
+      rulesOn,
+      {}
+    );
+    assert.equal(res.dimensions.position.rawScore, 90, `岗位「${title}」应得 90 分`);
+    assert.equal(res.dimensions.position.satisfied, true, `岗位「${title}」应满足目标岗位必需项`);
+    assert.equal(res.status, JOB_STATUS.READY, `岗位「${title}」应进入可发送态`);
+  }
+
+  // B. 通用受控插词变体（自定义目标词「后端工程师」匹配「后端高级研发工程师」）
+  const beRes = evaluateJob(
+    makeGoodJob({ title: '后端高级研发工程师', description: '负责核心微服务后台架构设计与高并发开发工作。' }),
+    makeBaseProfile({
+      targetPositions: ['后端工程师'],
+      targetCities: [],
+      skills: [],
+      experienceYears: null,
+      education: 'unlimited'
+    }),
+    rulesOn,
+    {}
+  );
+  assert.equal(beRes.dimensions.position.rawScore, 90);
+  assert.equal(beRes.dimensions.position.satisfied, true);
+
+  // C. 严禁误扩大红线：泛词/非目标岗位必须仍为 0 分并被拦截
+  const mustRejectTitles = [
+    '机器人开发工程师',
+    'AI产品经理',
+    'ai应用专员',
+    '资产规划AI转型分析师',
+    '智能办公（AI）应用专员',
+    '软件开发工程师'
+  ];
+  for (const title of mustRejectTitles) {
+    const res = evaluateJob(
+      makeGoodJob({
+        title,
+        description: '负责常规业务推进、流程协作与系统日常维护，要求沟通顺畅、执行力强。'
+      }),
+      profile,
+      rulesOn,
+      {}
+    );
+    assert.equal(res.dimensions.position.rawScore, 0, `红线岗位「${title}」必须保持 0 分`);
+    assert.equal(res.dimensions.position.satisfied, false);
+    assert.equal(res.eligibleForAuto, false);
+  }
+
+  // D. 关闭 enableBuiltinPositionAliases 时保持严格字面匹配，不触发插词变体与内置别名
+  const strictRes = evaluateJob(
+    makeGoodJob({
+      title: 'AI应用开发工程师',
+      description: '负责企业级大模型应用落地与工作流编排研发。'
+    }),
+    profile,
+    rulesOff,
+    {}
+  );
+  assert.equal(strictRes.dimensions.position.rawScore, 0);
+  assert.equal(strictRes.dimensions.position.satisfied, false);
+  assert.equal(strictRes.eligibleForAuto, false);
+});
+
+test('62. 「已执行紧急停止」红框清理全路径（dismissBlocker / 重开总开关 / 重新扫描）+ stop() 幂等与 sessionId 清理', async () => {
+  const job = makeGoodJob({ domJobId: 'em_001', url: 'https://www.zhipin.com/job_detail/em_001.html' });
+  const harness = await createExecutorTestHarness({
+    batches: [[job]],
+    execConfigOverrides: { dailyLimit: 300, minIntervalSec: 40, maxIntervalSec: 80 }
+  });
+
+  // A. emergencyStop 设置 blocker 且清空 sessionId -> dismissBlocker 彻底清除
+  await harness.executor.emergencyStop('测试触发紧急停止');
+  assert.equal(harness.executor.getSnapshot().blocker?.kind, 'emergency_stop');
+  assert.equal(harness.executor.sessionId, null);
+
+  const dismissRes = harness.executor.dismissBlocker();
+  assert.equal(dismissRes.ok, true);
+  assert.equal(dismissRes.data.blocker, null);
+  assert.equal(harness.executor.getSnapshot().blocker, null);
+
+  // B. 再次 emergencyStop -> 非活跃状态下重新开启总开关自动清残留 emergency_stop blocker
+  await harness.executor.emergencyStop('再次紧急停止');
+  assert.equal(harness.executor.getSnapshot().blocker?.kind, 'emergency_stop');
+  await harness.executor.handleConfigUpdated({
+    execConfig: { ...(await harness.storage.getExecConfig()), masterEnabled: true },
+    invalidateSession: false
+  });
+  assert.equal(harness.executor.getSnapshot().blocker, null);
+
+  // C. 再次 emergencyStop -> scanCurrentPage 无风控时清旧 blocker；有真实风控时写入新 risk_control blocker
+  await harness.executor.emergencyStop('第三次紧急停止');
+  assert.equal(harness.executor.getSnapshot().blocker?.kind, 'emergency_stop');
+  const cleanScan = await harness.executor.scanCurrentPage();
+  assert.equal(cleanScan.ok, true);
+  assert.equal(harness.executor.getSnapshot().blocker, null);
+
+  await harness.executor.emergencyStop('第四次紧急停止');
+  harness.setRisk({ blocked: true, kind: 'risk_control', message: '请完成滑块安全验证' });
+  const riskScan = await harness.executor.scanCurrentPage();
+  assert.equal(riskScan.ok, true);
+  assert.equal(harness.executor.getSnapshot().blocker?.kind, 'risk_control');
+  harness.setRisk(null);
+
+  // D. stop() 幂等性：先正常启动再并发/重复 stop，仅写 1 条 execution_stopped 日志且 sessionId === null
+  await harness.controller.handleMessage(
+    createMessage(MSG.SAVE_EXEC_CONFIG, { masterEnabled: true })
+  );
+  await harness.executor.handleConfigUpdated({
+    execConfig: await harness.storage.getExecConfig(),
+    invalidateSession: false
+  });
+  const startRes = await harness.executor.start();
+  assert.equal(startRes.ok, true);
+  assert.ok(harness.executor.sessionId, '运行中应持有有效 sessionId');
+
+  const [stop1, stop2] = await Promise.all([
+    harness.executor.stop('用户手动停止'),
+    harness.executor.stop('用户手动停止')
+  ]);
+  const stop3 = await harness.executor.stop('再次重复停止');
+  assert.equal(stop1.ok, true);
+  assert.equal(stop2.ok, true);
+  assert.equal(stop3.ok, true);
+  assert.equal(harness.executor.sessionId, null);
+  assert.equal(harness.executor.getSnapshot().blocker, null);
+
+  const logsAfterStop = await harness.storage.getLogs();
+  const stopLogs = logsAfterStop.filter((l) => l.event === 'execution_stopped');
+  assert.equal(stopLogs.length, 1, `重复/并发 stop() 仅应写入 1 条 execution_stopped，实际 ${stopLogs.length}`);
+
+  // E. 正常完成 (_finishCompleted) 后同样清空 sessionId
+  const finHarness = await createExecutorTestHarness({
+    batches: [[makeGoodJob({ domJobId: 'fin_001', url: 'https://www.zhipin.com/job_detail/fin_001.html' })]],
+    execConfigOverrides: { sessionLimit: 1 }
+  });
+  await finHarness.executor.start();
+  await finHarness.executor.waitForIdle();
+  assert.equal(finHarness.executor.getSnapshot().status, EXEC_STATUS.COMPLETED);
+  assert.equal(finHarness.executor.sessionId, null);
+});
+
+test('63. 猎头/外包代招防串岗校验（双侧同 jobId + 同标题放行；无 jobId 不同公司严拦）', () => {
+  // A. 双侧显式 jobId 严格一致且标题一致：客户品牌「滴滴」vs 代招主体「九州瀚诺」放行
+  const agencyOk = verifyDetailMatchesCard(
+    { jobId: 'job_didi_2026', title: 'AI算法工程师', company: '滴滴' },
+    { jobId: 'job_didi_2026', title: 'AI算法工程师', company: '九州瀚诺' }
+  );
+  assert.equal(agencyOk.matched, true);
+
+  // B. 即使 jobId 一致，若标题不一致仍必须拦截
+  const titleBad = verifyDetailMatchesCard(
+    { jobId: 'job_didi_2026', title: 'AI算法工程师', company: '滴滴' },
+    { jobId: 'job_didi_2026', title: '前端开发工程师', company: '九州瀚诺' }
+  );
+  assert.equal(titleBad.matched, false);
+
+  // C. 任一侧缺少 jobId 且公司名不同（非匿名代称）：必须严格拦截守住防串岗底线
+  const noDetailId = verifyDetailMatchesCard(
+    { jobId: 'job_didi_2026', title: 'AI算法工程师', company: '滴滴' },
+    { jobId: '', title: 'AI算法工程师', company: '九州瀚诺' }
+  );
+  assert.equal(noDetailId.matched, false);
+
+  const noCardId = verifyDetailMatchesCard(
+    { jobId: '', title: 'AI算法工程师', company: '滴滴' },
+    { jobId: 'job_didi_2026', title: 'AI算法工程师', company: '九州瀚诺' }
+  );
+  assert.equal(noCardId.matched, false);
+});
+
+test('64. 详情门牌地址不覆盖卡片短城市 & SELECTORS.detail.city 短标签优先级', async () => {
+  // A. 选择器顺序校验：短城市标签 .text-city / .job-area 优先于 .job-address-desc 等长地址
+  const citySels = SELECTORS.detail.city;
+  const idxTextCity = citySels.findIndex((s) => s.includes('.text-city'));
+  const idxJobArea = citySels.findIndex((s) => s.includes('.job-area'));
+  const idxAddrDesc = citySels.findIndex((s) => s.includes('.job-address-desc'));
+  assert.ok(idxTextCity >= 0 && idxJobArea >= 0 && idxAddrDesc >= 0);
+  assert.ok(idxTextCity < idxAddrDesc, '.text-city 必须排在 .job-address-desc 之前');
+  assert.ok(idxJobArea < idxAddrDesc, '.job-area 必须排在 .job-address-desc 之前');
+
+  // B. DOM 实测：右侧详情同时存在短城市与长门牌地址时，readRightDetail 优先读取短城市
+  const detailBox = new MiniElement('div', {
+    classes: ['job-detail-box'],
+    children: [
+      new MiniElement('span', { classes: ['job-name'], text: 'AI算法工程师' }),
+      new MiniElement('a', { classes: ['company-name'], text: '长安科技' }),
+      new MiniElement('span', { classes: ['text-city'], text: '重庆·两江新区' }),
+      new MiniElement('div', { classes: ['job-address-desc'], text: '重庆两江新区重庆长安科技有限责任公司3号楼' }),
+      new MiniElement('div', { classes: ['job-sec-text'], text: '负责企业级大模型与智能体系统研发落地，熟练使用Python和PyTorch。' })
+    ]
+  });
+  const domEnv = createMiniDocument({ bodyChildren: [detailBox] });
+  const detail = readRightDetail(domEnv.doc, domEnv.win);
+  assert.equal(detail.cityRaw, '重庆·两江新区');
+
+  // C. executor 合并校验：右侧返回长门牌地址（含无城市前缀的门牌地址与完整门牌地址）时，均优先保留卡片短城市并规整为「重庆」
+  const cqJob = makeGoodJob({
+    domJobId: 'cq_short_01',
+    url: 'https://www.zhipin.com/job_detail/cq_short_01.html',
+    cityRaw: '重庆·两江新区'
+  });
+  const harness = await createExecutorTestHarness({
+    batches: [[cqJob]],
+    profileOverrides: { targetCities: ['重庆'] }
+  });
+  const origRead = harness.executor.adapter.readRightDetail;
+  let mockLongDetailCity = '两江新区互联网产业园13栋17楼科技研发中心'; // 故意不含「重庆」，严格验证必须优先取卡片短城市
+  harness.executor.adapter.readRightDetail = () => {
+    const base = origRead();
+    return base ? { ...base, cityRaw: mockLongDetailCity } : base;
+  };
+
+  const scanRes = await harness.executor.scanCurrentPage();
+  assert.equal(scanRes.ok, true);
+  assert.equal(scanRes.data.jobs[0].city, '重庆', '扫描阶段应优先保留卡片短城市并规整为「重庆」');
+  assert.equal(scanRes.data.jobs[0].dimensions.city.rawScore, 100);
+
+  // 执行阶段同样测试含城市名的长门牌地址（真实日志样式）
+  mockLongDetailCity = '重庆两江新区重庆长安科技有限责任公司';
+  await harness.executor.start();
+  await harness.executor.waitForIdle();
+  assert.equal(harness.getCounts().greetClickCount, 1);
+  const recs = await harness.storage.getRecordsMap();
+  assert.equal(recs['job:cq_short_01']?.city, '重庆');
+});
+
+test('65. 同会话重复 jobKey 去重 & required.position 无关完整标题 0 点击前置跳过（省略号截断标题照常点卡）', async () => {
+  // A. 单批 DOM 中重复出现相同 jobKey（无论是可发还是跳过），均只处理 1 次
+  const dupSkipA = makeGoodJob({
+    domJobId: 'dup_skip_01',
+    url: 'https://www.zhipin.com/job_detail/dup_skip_01.html',
+    title: '行政前台专员',
+    description: '负责公司前台接待与日常行政事务管理。'
+  });
+  const dupSkipB = makeGoodJob({
+    domJobId: 'dup_skip_01',
+    url: 'https://www.zhipin.com/job_detail/dup_skip_01.html',
+    title: '行政前台专员',
+    description: '负责公司前台接待与日常行政事务管理。'
+  });
+  const dupReadyA = makeGoodJob({
+    domJobId: 'dup_ready_01',
+    url: 'https://www.zhipin.com/job_detail/dup_ready_01.html',
+    title: 'AI算法工程师'
+  });
+  const dupReadyB = makeGoodJob({
+    domJobId: 'dup_ready_01',
+    url: 'https://www.zhipin.com/job_detail/dup_ready_01.html',
+    title: 'AI算法工程师'
+  });
+
+  const dupHarness = await createExecutorTestHarness({
+    batches: [[dupSkipA, dupSkipB, dupReadyA, dupReadyB]]
+  });
+  await dupHarness.executor.start();
+  await dupHarness.executor.waitForIdle();
+
+  const dupLogs = await dupHarness.storage.getLogs();
+  const dupSkipLogs = dupLogs.filter(
+    (l) => l.event === 'job_skipped' && l.jobKey === 'job:dup_skip_01'
+  );
+  assert.equal(dupSkipLogs.length, 1, `重复 jobKey 仅应写 1 条 job_skipped 日志，实际 ${dupSkipLogs.length}`);
+  assert.equal(dupHarness.getCounts().greetClickCount, 1, '重复的可发送 jobKey 仅应发送 1 次');
+
+  // B. 无关完整标题（美容养生导师 / 超市营业员）0 次点击前置跳过；省略号截断标题（AI应用开发...）照常点卡加载详情
+  const irrel1 = makeGoodJob({
+    domJobId: 'irrel_01',
+    url: 'https://www.zhipin.com/job_detail/irrel_01.html',
+    title: '美容养生导师',
+    description: '负责门店美容养生手法培训与客户护理服务。'
+  });
+  const irrel2 = makeGoodJob({
+    domJobId: 'irrel_02',
+    url: 'https://www.zhipin.com/job_detail/irrel_02.html',
+    title: '超市营业员',
+    description: '负责超市货架理货、补货与收银服务工作。'
+  });
+  const truncJob = makeGoodJob({
+    domJobId: 'trunc_01',
+    url: 'https://www.zhipin.com/job_detail/trunc_01.html',
+    title: 'AI应用开发...',
+    description: '负责企业级大语言模型微调与 RAG 知识库问答系统研发，熟练使用 Python、PyTorch、大模型。'
+  });
+
+  const preSkipHarness = await createExecutorTestHarness({
+    batches: [[irrel1, irrel2, truncJob]],
+    profileOverrides: { targetPositions: ['算法工程师', 'ai应用工程师'] },
+    rulesOverrides: { required: { position: true } }
+  });
+
+  // 模拟截断卡片点击后右侧详情展示完整标题「AI应用开发工程师」
+  const origDetail = preSkipHarness.executor.adapter.readRightDetail;
+  preSkipHarness.executor.adapter.readRightDetail = () => {
+    const d = origDetail();
+    if (d && d.jobId === 'trunc_01') {
+      return { ...d, title: 'AI应用开发工程师' };
+    }
+    return d;
+  };
+
+  await preSkipHarness.executor.start();
+  await preSkipHarness.executor.waitForIdle();
+
+  const timeline = preSkipHarness.eventTimeline;
+  assert.equal(
+    timeline.includes('click:card:irrel_01'),
+    false,
+    '无关完整标题「美容养生导师」应 0 次点击前置跳过'
+  );
+  assert.equal(
+    timeline.includes('click:card:irrel_02'),
+    false,
+    '无关完整标题「超市营业员」应 0 次点击前置跳过'
+  );
+  assert.equal(
+    timeline.includes('click:card:trunc_01'),
+    true,
+    '省略号截断标题「AI应用开发...」应正常点击加载右侧完整详情'
+  );
+  assert.equal(preSkipHarness.getCounts().greetClickCount, 1);
+
+  const preSkipLogs = await preSkipHarness.storage.getLogs();
+  assert.ok(
+    preSkipLogs.some((l) => l.event === 'job_skipped' && l.jobKey === 'job:irrel_01'),
+    '前置跳过应记录 job_skipped 日志'
+  );
+  assert.ok(
+    preSkipLogs.some((l) => l.event === 'job_skipped' && l.jobKey === 'job:irrel_02'),
+    '前置跳过应记录 job_skipped 日志'
   );
 });

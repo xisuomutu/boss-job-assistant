@@ -123,15 +123,15 @@ export const SELECTORS = Object.freeze({
       '.job-detail-container .boss-info-attr'
     ],
     city: [
-      '.job-detail-box .job-address-desc',
-      '.job-detail-box .job-address',
       '.job-detail-box .text-city',
       '.job-detail-box .job-area',
-      '.job-detail-container .job-address-desc',
-      '.job-detail-container .job-address',
       '.job-detail-container .text-city',
       '.job-detail-container .job-area',
       '.job-banner .text-city',
+      '.job-detail-box .job-address-desc',
+      '.job-detail-box .job-address',
+      '.job-detail-container .job-address-desc',
+      '.job-detail-container .job-address',
       '.location-address'
     ],
     experience: [

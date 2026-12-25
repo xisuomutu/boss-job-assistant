@@ -233,6 +233,9 @@
           case MSG.CMD_HIGHLIGHT_JOB:
             return executor.highlightJob(payload.jobKey, payload.cardIndex);
 
+          case MSG.CMD_DISMISS_BLOCKER:
+            return executor.dismissBlocker();
+
           case MSG.EVT_SIDEPANEL_STATE:
             await executor.handleSidePanelState({ open: Boolean(payload.open) });
             return ok({ handled: true });
@@ -259,6 +262,7 @@
         MSG.CMD_STOP_EXEC,
         MSG.CMD_EMERGENCY_STOP,
         MSG.CMD_HIGHLIGHT_JOB,
+        MSG.CMD_DISMISS_BLOCKER,
         MSG.EVT_SIDEPANEL_STATE,
         MSG.EVT_CONFIG_UPDATED
       ]);

@@ -868,15 +868,16 @@ export function verifyDetailMatchesCard(card, detail) {
       (shorterCompLen >= 2 &&
         (normCardCompany.includes(normDetailCompany) || normDetailCompany.includes(normCardCompany)));
     if (!compMatched) {
-      // BOSS 猎头/代招岗位常见形态：左侧卡片为匿名客户代称（如「北京某大型人力资源服务公司」），
-      // 右侧详情展示代理猎头机构名（如「锐仕方达昆明分公司」）。
-      // 仅在严格确认同一岗位（双侧 jobId 一致，或职位名称完全一致）且一侧为匿名脱敏公司名时放行。
+      // BOSS 猎头/外包代招岗位常见两种形态：
+      // 1) 左侧卡片展示客户品牌名（如「滴滴」），右侧详情展示外包/猎头签约主体（如「九州瀚诺」），
+      //    当双侧均具备显式 jobId 且严格一致（且步骤 2 职位名称已校验通过）时直接放行；
+      // 2) 任一侧缺少 jobId 时仍保持严格防串岗红线：仅在存在匿名客户代称且职位名完全一致时放行。
+      const sameExplicitJobId = Boolean(card.jobId && detail.jobId && card.jobId === detail.jobId);
       const hasAnonymizedSide =
         isAnonymizedCompanyName(card.company) || isAnonymizedCompanyName(detail.company);
-      const strongSameJob =
-        Boolean(card.jobId && detail.jobId && card.jobId === detail.jobId) ||
-        normCardTitle === normDetailTitle;
-      if (!hasAnonymizedSide || !strongSameJob) {
+      const allowMismatch =
+        sameExplicitJobId || (hasAnonymizedSide && normCardTitle === normDetailTitle);
+      if (!allowMismatch) {
         return {
           matched: false,
           reason: `公司名称不一致（卡片「${card.company}」vs 详情「${detail.company}」）`

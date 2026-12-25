@@ -47,6 +47,23 @@ const BLOCKING_GATE_KINDS = new Set([
   'unknown_modal'
 ]);
 
+const LONG_ADDRESS_RE = /(区|县|路|号|楼|层|室|大厦|园|广场|街道|镇|大道|幢|栋|座|中心|门)/;
+
+/** 合并卡片城市与详情地址时，避免右侧详细门牌号覆盖左侧干净的短城市标签 */
+function pickPreferredCityRaw(cardCityRaw, detailCityRaw) {
+  const cardCity = cleanText(cardCityRaw || '');
+  const detailCity = cleanText(detailCityRaw || '');
+  if (!cardCity) return detailCity;
+  if (!detailCity) return cardCity;
+
+  const detailLooksLongAddress = detailCity.length > 10 && LONG_ADDRESS_RE.test(detailCity);
+  const cardLooksShortClean = cardCity.length <= 10 || cardCity.includes('·');
+  if (detailLooksLongAddress && cardLooksShortClean) {
+    return cardCity;
+  }
+  return detailCity;
+}
+
 function isAbortError(err) {
   return err?.name === 'AbortError';
 }
@@ -529,6 +546,7 @@ export class AutoExecutor {
     }
 
     const prevStatus = this.status;
+    this.blocker = null;
     if (!this.isActive()) {
       this.status = EXEC_STATUS.SCANNING;
       this._emitUpdate();
@@ -584,7 +602,7 @@ export class AutoExecutor {
               title: activeDetail.title || card.title,
               company: activeDetail.company || card.company,
               salaryRaw: activeDetail.salaryRaw || card.salaryRaw,
-              cityRaw: activeDetail.cityRaw || card.cityRaw,
+              cityRaw: pickPreferredCityRaw(card.cityRaw, activeDetail.cityRaw),
               experienceRaw: activeDetail.experienceRaw || card.experienceRaw,
               educationRaw: activeDetail.educationRaw || card.educationRaw,
               tags: Array.from(new Set([...(card.tags || []), ...(activeDetail.tags || [])])),
@@ -928,29 +946,52 @@ export class AutoExecutor {
     return { ok: true, data: this.getSnapshot() };
   }
 
-  /** 停止本次执行（释放锁、清空倒计时、清除页面角标） */
-  async stop(reason = '用户停止执行') {
-    this.interruptReason = { targetStatus: EXEC_STATUS.STOPPED, reason };
-    this._stopHeartbeat();
-    this.abortController?.abort();
-
-    this.status = EXEC_STATUS.STOPPED;
-    this.cooldown = this._createEmptyCooldown();
-    this.currentJob = null;
-    this.badgeOverlay?.clearAll();
-
-    await this._releaseLockSafely(reason);
-    await this._log({ level: 'info', event: 'execution_stopped', reason });
+  /** 手动收起/清空当前阻断横幅并同步最新快照 */
+  dismissBlocker() {
+    this.blocker = null;
     this._emitUpdate();
     return { ok: true, data: this.getSnapshot() };
   }
 
-  /** 紧急停止：立即中断一切操作、释放锁并清除页面角标 */
+  /** 停止本次执行（幂等保护：释放锁、清空倒计时、阻断横幅、会话 ID 与页面角标） */
+  async stop(reason = '用户停止执行') {
+    const alreadyStoppedOrIdle =
+      !this.isActive() &&
+      (this.status === EXEC_STATUS.STOPPED || this.status === EXEC_STATUS.IDLE);
+
+    this.interruptReason = { targetStatus: EXEC_STATUS.STOPPED, reason };
+    this._stopHeartbeat();
+    this.abortController?.abort();
+
+    const activeSessionId = this.sessionId;
+    this.status = EXEC_STATUS.STOPPED;
+    this.blocker = null;
+    this.cooldown = this._createEmptyCooldown();
+    this.currentJob = null;
+    this.badgeOverlay?.clearAll();
+
+    if (alreadyStoppedOrIdle) {
+      this.sessionId = null;
+      this._emitUpdate();
+      return { ok: true, data: this.getSnapshot() };
+    }
+
+    await this._releaseLockSafely(reason, activeSessionId);
+    await this._log({ level: 'info', event: 'execution_stopped', sessionId: activeSessionId, reason });
+    if (this.sessionId === activeSessionId) {
+      this.sessionId = null;
+    }
+    this._emitUpdate();
+    return { ok: true, data: this.getSnapshot() };
+  }
+
+  /** 紧急停止：立即中断一切操作、释放锁并清除页面角标与会话 ID */
   async emergencyStop(reason = '已触发紧急停止') {
     this.interruptReason = { targetStatus: EXEC_STATUS.STOPPED, reason };
     this._stopHeartbeat();
     this.abortController?.abort();
 
+    const activeSessionId = this.sessionId;
     this.status = EXEC_STATUS.STOPPED;
     this.cooldown = this._createEmptyCooldown();
     this.currentJob = null;
@@ -964,7 +1005,10 @@ export class AutoExecutor {
     });
     this.badgeOverlay?.clearAll();
 
-    await this._releaseLockSafely(reason);
+    await this._releaseLockSafely(reason, activeSessionId);
+    if (this.sessionId === activeSessionId) {
+      this.sessionId = null;
+    }
     this._emitUpdate();
     return { ok: true, data: this.getSnapshot() };
   }
@@ -1102,6 +1146,15 @@ export class AutoExecutor {
       return;
     }
 
+    if (
+      this.execConfig?.masterEnabled === true &&
+      (this.blocker?.kind === 'emergency_stop' ||
+        this.blocker?.kind === 'master_disabled' ||
+        this.blocker?.kind === 'config_updated')
+    ) {
+      this.blocker = null;
+    }
+
     this._syncBadges();
     this._emitUpdate();
   }
@@ -1161,8 +1214,8 @@ export class AutoExecutor {
     }
   }
 
-  async _releaseLockSafely(reason) {
-    const sid = this.sessionId;
+  async _releaseLockSafely(reason, sessionIdOverride = null) {
+    const sid = sessionIdOverride || this.sessionId;
     if (!sid) return;
     try {
       await this.bridge.releaseSessionLock?.({ sessionId: sid, reason });
@@ -1282,14 +1335,17 @@ export class AutoExecutor {
 
         const cards = this.adapter.scanJobCards();
         const unprocessedCards = [];
+        const batchSeenKeys = new Set();
         for (const card of cards) {
           const identity = buildJobIdentity(card);
           if (card.element) {
             this.cardElementsMap.set(identity.jobKey, card.element);
           }
-          if (!this.processedCardKeys.has(identity.jobKey)) {
-            unprocessedCards.push({ card, identity });
+          if (batchSeenKeys.has(identity.jobKey) || this.processedCardKeys.has(identity.jobKey)) {
+            continue;
           }
+          batchSeenKeys.add(identity.jobKey);
+          unprocessedCards.push({ card, identity });
         }
 
         if (unprocessedCards.length === 0) {
@@ -1356,9 +1412,12 @@ export class AutoExecutor {
     }
   }
 
-  /** 处理单个左侧卡片：预判去重 → 点卡片 → 等右侧同步与防串岗 → 6维打分 → 按钮校验 → 发送与确认 */
+  /** 处理单个左侧卡片：预判去重 → 点卡片 → 等右侧同步与防串岗 → 5维打分 → 按钮校验 → 发送与确认 */
   async _processSingleCard(card, identity, signal) {
     const jobKey = identity.jobKey;
+    if (this.processedCardKeys.has(jobKey)) {
+      return false;
+    }
     this.processedCardKeys.add(jobKey);
 
     this.currentJob = {
@@ -1401,6 +1460,36 @@ export class AutoExecutor {
       return false;
     }
 
+    // 卡片级无关岗位前置跳过：岗位为必需项且完整标题明确 0 分未命中时，
+    // 即使点击查看详情也绝不可能达标（仅描述命中 55 分仍 satisfied === false），避免无效点击与防串岗误熔断
+    const cleanCardTitle = cleanText(card.title || '');
+    const titleTruncated = /(?:\.{2,}|…)$/.test(cleanCardTitle);
+    const posDim = preEval.dimensions?.position;
+    if (
+      effectiveRules?.required?.position === true &&
+      posDim?.configured === true &&
+      posDim?.satisfied === false &&
+      posDim?.rawScore === 0 &&
+      cleanCardTitle &&
+      !titleTruncated
+    ) {
+      const serialized = serializeEvaluatedJob(preEval);
+      this.evaluatedJobsMap.set(jobKey, serialized);
+      this._syncBadges();
+      this._emitUpdate();
+      await this._log({
+        level: 'info',
+        event: 'job_skipped',
+        jobKey,
+        title: preEval.title,
+        company: preEval.company,
+        score: preEval.totalScore,
+        status: preEval.status,
+        reason: preEval.skipReasons?.join('；') || '岗位标题未命中目标岗位关键词，前置跳过'
+      });
+      return false;
+    }
+
     // 2. 点击左侧卡片以加载右侧详情面板
     if (card.element) {
       this._performProgrammaticClick(card.element, 'card');
@@ -1440,7 +1529,7 @@ export class AutoExecutor {
       title: detail.title || card.title,
       company: detail.company || card.company,
       salaryRaw: detail.salaryRaw || card.salaryRaw,
-      cityRaw: detail.cityRaw || card.cityRaw,
+      cityRaw: pickPreferredCityRaw(card.cityRaw, detail.cityRaw),
       experienceRaw: detail.experienceRaw || card.experienceRaw,
       educationRaw: detail.educationRaw || card.educationRaw,
       tags: Array.from(new Set([...(card.tags || []), ...(detail.tags || [])])),
@@ -2064,16 +2153,21 @@ export class AutoExecutor {
 
   async _finishCompleted(reason) {
     this._stopHeartbeat();
+    const activeSessionId = this.sessionId;
     this.status = EXEC_STATUS.COMPLETED;
     this.cooldown = this._createEmptyCooldown();
     this.currentJob = null;
-    await this._releaseLockSafely(reason);
+    await this._releaseLockSafely(reason, activeSessionId);
     await this._log({
       level: 'info',
       event: 'execution_completed',
+      sessionId: activeSessionId,
       status: EXEC_STATUS.COMPLETED,
       reason
     });
+    if (this.sessionId === activeSessionId) {
+      this.sessionId = null;
+    }
     this._syncBadges();
     this._emitUpdate();
   }

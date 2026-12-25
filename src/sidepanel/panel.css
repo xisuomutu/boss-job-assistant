@@ -483,14 +483,6 @@ body {
   font-size: 13px;
 }
 
-.idle-emergency-row {
-  margin-top: 9px;
-}
-
-.idle-emergency-row[hidden] {
-  display: none;
-}
-
 /* 运行 / 冷却 / 暂停 / 阻断 实时监控无框浅底槽 */
 .live-run-box {
   display: flex;
