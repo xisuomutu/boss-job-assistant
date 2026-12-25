@@ -1,9 +1,9 @@
 /**
- * Popup 320px 快捷弹窗逻辑（「清新效率风」）
+ * Popup 快捷弹窗逻辑（Apple HIG 风格）
  * - 接入统一深浅主题（initTheme / applyTheme / getNextTheme）与跨端实时同步
- * - 自动探测运行中或当前活动 BOSS 标签页，展示实时运行态迷你控台（1 位小数倒计时、流动光泽微进度条、暂停/恢复、急停）
+ * - 自动探测运行中或当前活动 BOSS 标签页，展示实时运行态迷你控台（1 位小数倒计时、进度条、暂停/恢复、急停）
  * - 实时监听 MSG.EVT_EXEC_UPDATE 与 MSG.EVT_CONFIG_UPDATED
- * - 保留核心统计指标、总开关首次确认拦截、简明使用说明弹窗与错误日志捕获
+ * - 保留核心统计指标、总开关首次确认拦截、简明使用说明弹窗（含顶部重要提醒与底部免责声明）与错误日志捕获
  * - 纯 textContent 更新（零 XSS）、零内联事件（MV3 CSP）
  */
 
@@ -194,7 +194,6 @@ function renderLiveConsole() {
   const isPaused = status === EXEC_STATUS.PAUSED;
   const isBlocked = status === EXEC_STATUS.BLOCKED;
   const isCooldown = status === EXEC_STATUS.COOLDOWN;
-  const isActiveRun = ACTIVE_RUN_STATUSES.has(status);
 
   els.liveConsole.hidden = false;
   els.liveConsole.classList.toggle('is-paused', isPaused);
@@ -222,7 +221,7 @@ function renderLiveConsole() {
   );
   els.liveProgressText.textContent = `本次已发 ${sessionSent} / ${sessionLimit}`;
 
-  // 流动光泽微进度条
+  // 实时微进度条
   const sessionPct =
     sessionLimit > 0 ? clamp(Math.round((sessionSent / sessionLimit) * 100), 0, 100, 0) : 0;
   let barWidth = 0;
@@ -240,7 +239,6 @@ function renderLiveConsole() {
   }
 
   els.liveBar.style.width = `${barWidth}%`;
-  els.liveBar.classList.toggle('is-shimmer', isActiveRun);
 
   // 精简副信息（熔断原因或当前处理岗位）
   let subText = '';
@@ -263,7 +261,7 @@ function renderLiveConsole() {
   els.btnLivePauseResume.textContent = showResume ? '恢复' : '暂停';
   els.btnLivePauseResume.className = showResume
     ? 'btn btn-soft btn-xs'
-    : 'btn btn-outline btn-xs';
+    : 'btn btn-secondary btn-xs';
   els.btnLivePauseResume.disabled = state.liveActionPending;
   els.btnLiveEstop.disabled = state.liveActionPending;
 

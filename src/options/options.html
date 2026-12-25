@@ -22,7 +22,7 @@
           </div>
 
           <div class="opt-sb-quick-actions">
-            <button type="button" class="btn btn-outline btn-xs opt-action-btn" id="btn-open-guide" title="查看设置页使用说明" aria-label="使用说明">
+            <button type="button" class="btn btn-secondary btn-xs opt-action-btn" id="btn-open-guide" title="查看设置页使用说明" aria-label="使用说明">
               <svg class="opt-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="10"></circle>
                 <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
@@ -30,7 +30,7 @@
               </svg>
               <span class="opt-action-label">使用说明</span>
             </button>
-            <button type="button" class="btn btn-outline btn-xs opt-action-btn" id="btn-toggle-theme" title="切换浅色或深色主题" aria-label="切换深色模式">
+            <button type="button" class="btn btn-secondary btn-xs opt-action-btn" id="btn-toggle-theme" title="切换浅色或深色主题" aria-label="切换深色模式">
               <svg class="opt-svg" id="theme-icon-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
               </svg>
@@ -130,10 +130,10 @@
                 <h2 class="sec-title">1. 五维匹配权重与双阈值</h2>
                 <p class="sec-desc">系统会自动将五项权重归一化为 100% 进行加权计分；支持一键切换常用求职策略预设，禁止全部设为 0。</p>
               </div>
-              <div class="preset-pills" role="group" aria-label="五维权重策略预设">
-                <button type="button" class="btn btn-soft btn-xs" id="btn-reset-weights" data-preset="balanced">均衡默认</button>
-                <button type="button" class="btn btn-outline btn-xs" id="btn-preset-tech" data-preset="tech">技术栈优先</button>
-                <button type="button" class="btn btn-outline btn-xs" id="btn-preset-strict-title" data-preset="strictTitle">精准卡岗名</button>
+              <div class="preset-pills segmented-control is-inline is-compact is-pill" role="group" aria-label="五维权重策略预设">
+                <button type="button" class="segmented-item is-active" id="btn-reset-weights" data-preset="balanced">均衡默认</button>
+                <button type="button" class="segmented-item" id="btn-preset-tech" data-preset="tech">技术栈优先</button>
+                <button type="button" class="segmented-item" id="btn-preset-strict-title" data-preset="strictTitle">精准卡岗名</button>
               </div>
             </div>
 
@@ -151,11 +151,11 @@
                 <div class="stacked-seg seg-education" data-seg="education" style="width: 10%"></div>
               </div>
               <div class="stacked-legend" id="weight-stacked-legend">
-                <span class="sl-item"><i class="sl-dot seg-position"></i>岗位 <strong id="wl-position">25.0%</strong></span>
-                <span class="sl-item"><i class="sl-dot seg-city"></i>城市 <strong id="wl-city">15.0%</strong></span>
-                <span class="sl-item"><i class="sl-dot seg-skills"></i>技能 <strong id="wl-skills">35.0%</strong></span>
-                <span class="sl-item"><i class="sl-dot seg-experience"></i>经验 <strong id="wl-experience">15.0%</strong></span>
-                <span class="sl-item"><i class="sl-dot seg-education"></i>学历 <strong id="wl-education">10.0%</strong></span>
+                <span class="sl-item"><i class="sl-dot seg-position"></i>岗位 <strong class="num-tabular" id="wl-position">25.0%</strong></span>
+                <span class="sl-item"><i class="sl-dot seg-city"></i>城市 <strong class="num-tabular" id="wl-city">15.0%</strong></span>
+                <span class="sl-item"><i class="sl-dot seg-skills"></i>技能 <strong class="num-tabular" id="wl-skills">35.0%</strong></span>
+                <span class="sl-item"><i class="sl-dot seg-experience"></i>经验 <strong class="num-tabular" id="wl-experience">15.0%</strong></span>
+                <span class="sl-item"><i class="sl-dot seg-education"></i>学历 <strong class="num-tabular" id="wl-education">10.0%</strong></span>
               </div>
             </div>
 
@@ -167,11 +167,11 @@
                     <label for="w-position">岗位名称匹配</label>
                     <button type="button" class="help-tip" data-tip="岗位标题与目标岗位关键词的匹配权重，数值越高该维度占比越大。例如：看重岗名精准命中可调高至 45，系统自动按五项总和归一化。" aria-label="岗位名称匹配权重说明">?</button>
                   </div>
-                  <span class="weight-pct" id="wp-position">25.0%</span>
+                  <span class="weight-pct num-tabular" id="wp-position">25.0%</span>
                 </div>
                 <div class="weight-controls">
-                  <input type="range" class="weight-range range-position" id="wr-position" data-weight-range="position" min="0" max="100" step="1" value="25" aria-label="岗位名称匹配权重滑块">
-                  <input type="number" class="input input-sm weight-num" id="w-position" min="0" max="100" step="1">
+                  <input type="range" class="apple-slider weight-range range-position" id="wr-position" data-weight-range="position" min="0" max="100" step="1" value="25" aria-label="岗位名称匹配权重滑块">
+                  <input type="number" class="input input-sm weight-num num-tabular" id="w-position" min="0" max="100" step="1">
                 </div>
               </div>
 
@@ -182,11 +182,11 @@
                     <label for="w-city">期望城市匹配</label>
                     <button type="button" class="help-tip" data-tip="职位所在城市与期望城市的匹配权重，未填期望城市时不参与降分。例如：仅接受本地办公可调高至 20；全国看机会可设为 0。" aria-label="期望城市匹配权重说明">?</button>
                   </div>
-                  <span class="weight-pct" id="wp-city">15.0%</span>
+                  <span class="weight-pct num-tabular" id="wp-city">15.0%</span>
                 </div>
                 <div class="weight-controls">
-                  <input type="range" class="weight-range range-city" id="wr-city" data-weight-range="city" min="0" max="100" step="1" value="15" aria-label="期望城市匹配权重滑块">
-                  <input type="number" class="input input-sm weight-num" id="w-city" min="0" max="100" step="1">
+                  <input type="range" class="apple-slider weight-range range-city" id="wr-city" data-weight-range="city" min="0" max="100" step="1" value="15" aria-label="期望城市匹配权重滑块">
+                  <input type="number" class="input input-sm weight-num num-tabular" id="w-city" min="0" max="100" step="1">
                 </div>
               </div>
 
@@ -197,11 +197,11 @@
                     <label for="w-skills">核心技能匹配</label>
                     <button type="button" class="help-tip" data-tip="岗位标题、标签与职责命中您核心技能词的权重（默认最高 35）。例如：技术栈驱动型岗位建议保持 35~50，职能岗可适当调低至 15。" aria-label="核心技能匹配权重说明">?</button>
                   </div>
-                  <span class="weight-pct" id="wp-skills">35.0%</span>
+                  <span class="weight-pct num-tabular" id="wp-skills">35.0%</span>
                 </div>
                 <div class="weight-controls">
-                  <input type="range" class="weight-range range-skills" id="wr-skills" data-weight-range="skills" min="0" max="100" step="1" value="35" aria-label="核心技能匹配权重滑块">
-                  <input type="number" class="input input-sm weight-num" id="w-skills" min="0" max="100" step="1">
+                  <input type="range" class="apple-slider weight-range range-skills" id="wr-skills" data-weight-range="skills" min="0" max="100" step="1" value="35" aria-label="核心技能匹配权重滑块">
+                  <input type="number" class="input input-sm weight-num num-tabular" id="w-skills" min="0" max="100" step="1">
                 </div>
               </div>
 
@@ -212,11 +212,11 @@
                     <label for="w-experience">工作经验匹配</label>
                     <button type="button" class="help-tip" data-tip="个人工作年限满足岗位经验要求的权重，求职条件未填年限时按不限跳过。例如：应届生或跨行求职可调低至 5，资深社招可保持 15。" aria-label="工作经验匹配权重说明">?</button>
                   </div>
-                  <span class="weight-pct" id="wp-experience">15.0%</span>
+                  <span class="weight-pct num-tabular" id="wp-experience">15.0%</span>
                 </div>
                 <div class="weight-controls">
-                  <input type="range" class="weight-range range-experience" id="wr-experience" data-weight-range="experience" min="0" max="100" step="1" value="15" aria-label="工作经验匹配权重滑块">
-                  <input type="number" class="input input-sm weight-num" id="w-experience" min="0" max="100" step="1">
+                  <input type="range" class="apple-slider weight-range range-experience" id="wr-experience" data-weight-range="experience" min="0" max="100" step="1" value="15" aria-label="工作经验匹配权重滑块">
+                  <input type="number" class="input input-sm weight-num num-tabular" id="w-experience" min="0" max="100" step="1">
                 </div>
               </div>
 
@@ -227,41 +227,47 @@
                     <label for="w-education">学历要求匹配</label>
                     <button type="button" class="help-tip" data-tip="个人最高学历满足岗位学历门槛的权重，选「不限」时不参与扣分。例如：学历优势明显可保留 10，若不在意该维度可设为 0。" aria-label="学历要求匹配权重说明">?</button>
                   </div>
-                  <span class="weight-pct" id="wp-education">10.0%</span>
+                  <span class="weight-pct num-tabular" id="wp-education">10.0%</span>
                 </div>
                 <div class="weight-controls">
-                  <input type="range" class="weight-range range-education" id="wr-education" data-weight-range="education" min="0" max="100" step="1" value="10" aria-label="学历要求匹配权重滑块">
-                  <input type="number" class="input input-sm weight-num" id="w-education" min="0" max="100" step="1">
+                  <input type="range" class="apple-slider weight-range range-education" id="wr-education" data-weight-range="education" min="0" max="100" step="1" value="10" aria-label="学历要求匹配权重滑块">
+                  <input type="number" class="input input-sm weight-num num-tabular" id="w-education" min="0" max="100" step="1">
                 </div>
               </div>
             </div>
 
-            <div class="weight-summary" id="weight-sum-hint">当前权重总和：100（已自动按比例归一化）</div>
+            <div class="weight-summary num-tabular" id="weight-sum-hint">当前权重总和：100（已自动按比例归一化）</div>
 
-            <div class="grid-3 mt-14" id="thresholds-group">
-              <div class="field">
-                <div class="label-with-tip">
-                  <label class="field-label" for="th-candidate">候选最低分 (0~100)</label>
-                  <button type="button" class="help-tip" data-tip="区分「直接跳过」与「人工候选」的分界线，低于此分直接标为已跳过。例如：设为 55 时，48 分岗位直接跳过，62 分岗位标为候选供人工决定。" aria-label="候选最低分说明">?</button>
-                </div>
-                <input type="number" class="input" id="th-candidate" min="0" max="100" step="1">
-                <span class="field-hint">默认 55，低于此分直接跳过。</span>
+            <div class="thresholds-panel mt-14">
+              <div class="thresholds-head">
+                <span class="thresholds-title">匹配分阈值与详情完整度门槛</span>
+                <span class="thresholds-sub">用于界定「直接跳过 / 人工候选 / 自动沟通」区间</span>
               </div>
-              <div class="field">
-                <div class="label-with-tip">
-                  <label class="field-label" for="th-autosend">自动沟通最低分 (0~100)</label>
-                  <button type="button" class="help-tip" data-tip="允许自动点击「立即沟通」的综合分门槛，必须大于等于候选最低分。例如：设为 75 表示只向 75 分及以上的高匹配岗位自动打招呼。" aria-label="自动沟通最低分说明">?</button>
+              <div class="grid-3" id="thresholds-group">
+                <div class="field threshold-field">
+                  <div class="label-with-tip">
+                    <label class="field-label" for="th-candidate">候选最低分 (0~100)</label>
+                    <button type="button" class="help-tip" data-tip="区分「直接跳过」与「人工候选」的分界线，低于此分直接标为已跳过。例如：设为 55 时，48 分岗位直接跳过，62 分岗位标为候选供人工决定。" aria-label="候选最低分说明">?</button>
+                  </div>
+                  <input type="number" class="input num-tabular" id="th-candidate" min="0" max="100" step="1">
+                  <span class="field-hint">默认 55，低于此分直接跳过。</span>
                 </div>
-                <input type="number" class="input" id="th-autosend" min="0" max="100" step="1">
-                <span class="field-hint">默认 70，必须大于等于候选最低分。</span>
-              </div>
-              <div class="field">
-                <div class="label-with-tip">
-                  <label class="field-label" for="th-completeness">详情最低完整度 (%)</label>
-                  <button type="button" class="help-tip" data-tip="要求岗位信息字段齐全度的最低比例（职位描述占 35%），过低时不自动盲发。例如：设为 70% 时，仅有标题和公司但缺职责的岗位（65%）会标待确认。" aria-label="详情最低完整度说明">?</button>
+                <div class="field threshold-field">
+                  <div class="label-with-tip">
+                    <label class="field-label" for="th-autosend">自动沟通最低分 (0~100)</label>
+                    <button type="button" class="help-tip" data-tip="允许自动点击「立即沟通」的综合分门槛，必须大于等于候选最低分。例如：设为 75 表示只向 75 分及以上的高匹配岗位自动打招呼。" aria-label="自动沟通最低分说明">?</button>
+                  </div>
+                  <input type="number" class="input num-tabular" id="th-autosend" min="0" max="100" step="1">
+                  <span class="field-hint">默认 70，必须大于等于候选最低分。</span>
                 </div>
-                <input type="number" class="input" id="th-completeness" min="0" max="100" step="1">
-                <span class="field-hint">默认 70%，信息过少不自动发送。</span>
+                <div class="field threshold-field">
+                  <div class="label-with-tip">
+                    <label class="field-label" for="th-completeness">详情最低完整度 (%)</label>
+                    <button type="button" class="help-tip" data-tip="要求岗位信息字段齐全度的最低比例（职位描述占 35%），过低时不自动盲发。例如：设为 70% 时，仅有标题和公司但缺职责的岗位（65%）会标待确认。" aria-label="详情最低完整度说明">?</button>
+                  </div>
+                  <input type="number" class="input num-tabular" id="th-completeness" min="0" max="100" step="1">
+                  <span class="field-hint">默认 70%，信息过少不自动发送。</span>
+                </div>
               </div>
             </div>
           </section>
@@ -604,15 +610,17 @@
       </div>
     </div>
 
-    <!-- 底部自动滑出毛玻璃悬浮保存栏 -->
+    <!-- 吸顶轻毛玻璃未保存操作栏（窄屏自动贴底） -->
     <div class="opt-float-bar is-hidden" id="opt-float-bar" role="region" aria-label="未保存更改操作栏" aria-hidden="true">
-      <div class="opt-float-left">
-        <span class="opt-float-dot" aria-hidden="true"></span>
-        <span class="opt-float-msg" id="opt-float-msg">检测到未保存的配置变更</span>
-      </div>
-      <div class="opt-float-actions">
-        <button type="button" class="btn btn-outline btn-sm" id="btn-discard-all">放弃更改</button>
-        <button type="button" class="btn btn-primary btn-sm" id="btn-save-all">保存全部变更</button>
+      <div class="opt-float-inner">
+        <div class="opt-float-left">
+          <span class="opt-float-dot" aria-hidden="true"></span>
+          <span class="opt-float-msg" id="opt-float-msg">检测到未保存的配置变更</span>
+        </div>
+        <div class="opt-float-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-discard-all">放弃更改</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-save-all">保存全部变更</button>
+        </div>
       </div>
     </div>
 
@@ -649,7 +657,7 @@
             <h3>高效操作小技巧</h3>
             <ul class="guide-list">
               <li><strong>悬停看 <code>?</code> 举例</strong>：把鼠标移到任意设置项旁的 <strong><code>?</code></strong> 问号上（或键盘聚焦），即可查看该参数的解释与具体举例。</li>
-              <li><strong>未保存提醒与一键保存</strong>：修改任意参数后，左侧对应分区会亮起琥珀小圆点，底部自动滑出吸底保存栏，支持一键「保存全部变更」或「放弃更改」。</li>
+              <li><strong>未保存提醒与一键保存</strong>：修改任意参数后，左侧对应分区会亮起提醒小圆点，顶部自动滑出轻毛玻璃保存栏，支持一键「保存全部变更」或「放弃更改」。</li>
               <li><strong>冲突项点击定位</strong>：若左侧校验胶囊提示存在冲突，点击告警区任意冲突项即可平滑滚动定位到问题字段并高亮提示。</li>
             </ul>
           </section>

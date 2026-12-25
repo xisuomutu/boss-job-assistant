@@ -9,13 +9,13 @@
 </head>
 <body>
   <div class="sp-app">
-    <!-- 紧凑 2 层顶部状态条 -->
+    <!-- 顶部轻毛玻璃状态栏 -->
     <header class="sp-header">
       <div class="sp-header-top">
         <div class="sp-brand">
           <span class="sp-brand-dot" id="brand-status-dot" aria-hidden="true"></span>
           <h1 class="sp-brand-title">点击沟通Bot</h1>
-          <span class="sp-version" id="sp-version"></span>
+          <span class="sp-version num-tabular" id="sp-version"></span>
         </div>
         <div class="sp-header-actions">
           <button type="button" class="btn btn-icon" id="btn-refresh-all" title="刷新当前页面与统计状态" aria-label="刷新当前页面与统计状态">
@@ -49,20 +49,21 @@
         </div>
       </div>
 
-      <!-- 第 2 行：紧凑仪表胶囊条 -->
+      <!-- 第 2 行：精简状态与今日/回复率单行摘要 -->
       <div class="sp-compact-strip">
         <div class="sp-strip-left">
-          <span class="badge badge-muted" id="badge-page-status" title="当前激活标签页识别状态">检测中...</span>
+          <span class="badge badge-muted" id="badge-page-status" title="当前激活标签页识别状态">检测中</span>
           <span class="badge badge-idle" id="badge-exec-status">待命</span>
           <span class="badge badge-muted" id="badge-master-status">关</span>
         </div>
-        <div class="sp-strip-metrics">
+        <div class="sp-strip-metrics num-tabular">
           <span class="strip-metric">今日 <strong id="top-today-progress">0/300</strong></span>
+          <span class="strip-sep" aria-hidden="true">·</span>
           <span class="strip-metric">回复 <strong class="rate-val" id="top-response-rate">0.0%</strong></span>
         </div>
       </div>
 
-      <!-- 贴底 3px 今日额度渐变细线 -->
+      <!-- 贴底 2px 今日额度进度细线 -->
       <div class="sp-hairline-progress" aria-hidden="true">
         <div class="sp-hairline-fill" id="top-today-bar"></div>
       </div>
@@ -75,7 +76,7 @@
           <span class="blocker-icon" aria-hidden="true">!</span>
           <strong class="blocker-title" id="blocker-title">执行已阻断暂停</strong>
         </div>
-        <button type="button" class="btn btn-xs btn-blocker-close" id="btn-dismiss-blocker" title="手工收起当前提示">收起</button>
+        <button type="button" class="btn btn-xs btn-secondary btn-blocker-close" id="btn-dismiss-blocker" title="手工收起当前提示">收起</button>
       </div>
       <dl class="blocker-details">
         <div class="blocker-row">
@@ -117,15 +118,18 @@
       </div>
     </section>
 
-    <!-- 4 个平面下划线主 Tab 导航 -->
-    <nav class="sp-tabs" role="tablist" aria-label="主功能标签页">
-      <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="exec" id="tab-btn-exec">执行筛选</button>
-      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="profile" id="tab-btn-profile">求职条件</button>
-      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="records" id="tab-btn-records">沟通统计</button>
-      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="logs" id="tab-btn-logs">运行日志</button>
-    </nav>
+    <!-- macOS Segmented Control 4-Tab 导航 -->
+    <div class="sp-tabs-wrap">
+      <nav class="sp-tabs segmented-control has-slider" role="tablist" aria-label="主功能标签页">
+        <span class="segmented-thumb" id="sp-tabs-thumb" aria-hidden="true"></span>
+        <button type="button" class="tab-btn segmented-item is-active" role="tab" aria-selected="true" data-tab="exec" id="tab-btn-exec">执行筛选</button>
+        <button type="button" class="tab-btn segmented-item" role="tab" aria-selected="false" data-tab="profile" id="tab-btn-profile">求职条件</button>
+        <button type="button" class="tab-btn segmented-item" role="tab" aria-selected="false" data-tab="records" id="tab-btn-records">沟通统计</button>
+        <button type="button" class="tab-btn segmented-item" role="tab" aria-selected="false" data-tab="logs" id="tab-btn-logs">运行日志</button>
+      </nav>
+    </div>
 
-    <!-- 主内容滚动区域 -->
+    <!-- 主内容滚动区域（浅灰画布 -> 纯白分组卡片 -> 浅灰嵌套底槽） -->
     <main class="sp-main">
       <!-- Tab 1: 执行与筛选 -->
       <section class="tab-panel is-active" id="tab-exec" role="tabpanel" aria-labelledby="tab-btn-exec">
@@ -148,13 +152,13 @@
           <div class="exec-idle-zone" id="exec-idle-zone">
             <div class="cta-row-idle">
               <button type="button" class="btn btn-primary" id="btn-start-exec">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
                   <polygon points="6 4 20 12 6 20 6 4"></polygon>
                 </svg>
                 <span>开始执行</span>
               </button>
-              <button type="button" class="btn btn-soft" id="btn-scan-page">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <button type="button" class="btn btn-secondary" id="btn-scan-page">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="11" cy="11" r="7"></circle>
                   <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                 </svg>
@@ -162,7 +166,7 @@
               </button>
             </div>
             <div class="idle-emergency-row" id="idle-emergency-row" hidden>
-              <button type="button" class="btn-text-danger" id="btn-emergency-stop-idle">一键关闭总开关并紧急停机</button>
+              <button type="button" class="btn btn-danger-soft btn-xs btn-block" id="btn-emergency-stop-idle">一键关闭总开关并紧急停机</button>
             </div>
           </div>
 
@@ -170,10 +174,10 @@
           <div class="live-run-box" id="exec-live-zone" hidden>
             <div class="live-top">
               <div class="live-countdown-wrap" id="cooldown-panel">
-                <span class="live-countdown" id="live-countdown-num">执行中</span>
-                <span class="live-countdown-sub" id="cooldown-label">正在监督执行</span>
+                <span class="live-countdown num-tabular" id="live-countdown-num">执行中</span>
+                <span class="live-countdown-sub num-tabular" id="cooldown-label">正在监督执行</span>
               </div>
-              <span class="badge badge-teal" id="live-session-badge">本次 0</span>
+              <span class="badge badge-accent num-tabular" id="live-session-badge">本次 0</span>
             </div>
 
             <div class="shimmer-track" id="cooldown-track">
@@ -184,8 +188,8 @@
 
             <div class="live-actions">
               <button type="button" class="btn btn-outline btn-sm" id="btn-pause-resume" disabled>暂停</button>
-              <button type="button" class="btn btn-outline btn-sm" id="btn-stop-exec" disabled>停止</button>
-              <button type="button" class="btn btn-danger btn-sm" id="btn-emergency-stop">紧急停止</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-stop-exec" disabled>停止</button>
+              <button type="button" class="btn btn-danger-soft btn-sm" id="btn-emergency-stop">紧急停止</button>
             </div>
           </div>
 
@@ -195,32 +199,32 @@
               即将开始自动打招呼，请确认您正在前台监督当前 BOSS 页面。
             </p>
             <div class="start-confirm-actions">
-              <button type="button" class="btn btn-outline btn-xs" id="btn-cancel-start">取消</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btn-cancel-start">取消</button>
               <button type="button" class="btn btn-primary btn-xs" id="btn-confirm-start">确认开始执行</button>
             </div>
           </div>
 
-          <!-- 5 格可点击快捷筛选计数器 -->
+          <!-- 5 项紧凑可筛选指标胶囊 -->
           <div class="filter-counters" id="filter-counters" role="group" aria-label="快捷状态筛选">
             <button type="button" class="fc-btn is-active" data-filter="all">
-              <span class="fc-num" id="cnt-scanned">0</span>
+              <span class="fc-num num-tabular" id="cnt-scanned">0</span>
               <span class="fc-lbl">已扫描</span>
             </button>
             <button type="button" class="fc-btn fc-teal" data-filter="ready">
-              <span class="fc-num" id="cnt-eligible">0</span>
+              <span class="fc-num num-tabular" id="cnt-eligible">0</span>
               <span class="fc-lbl">可发送</span>
             </button>
             <button type="button" class="fc-btn" data-filter="skipped_all">
-              <span class="fc-num" id="cnt-skipped">0</span>
+              <span class="fc-num num-tabular" id="cnt-skipped">0</span>
               <span class="fc-lbl">已跳过</span>
             </button>
             <button type="button" class="fc-btn fc-green" data-filter="sent_all">
-              <span class="fc-num" id="cnt-sent">0</span>
+              <span class="fc-num num-tabular" id="cnt-sent">0</span>
               <span class="fc-lbl">已发送</span>
             </button>
             <button type="button" class="fc-btn fc-amber" data-filter="unknown_result">
-              <span class="fc-num" id="cnt-unknown">0</span>
-              <span class="fc-lbl">结果未知</span>
+              <span class="fc-num num-tabular" id="cnt-unknown">0</span>
+              <span class="fc-lbl">未知</span>
             </button>
           </div>
         </div>
@@ -230,7 +234,7 @@
           <div class="card-head">
             <div class="card-head-left">
               <h2 class="card-title">职位匹配结果</h2>
-              <span class="count-pill" id="job-list-count">0</span>
+              <span class="count-pill num-tabular" id="job-list-count">0</span>
             </div>
             <select class="select-sm" id="filter-job-status" aria-label="按匹配状态筛选职位">
               <option value="all">全部状态</option>
@@ -249,7 +253,16 @@
             </select>
           </div>
           <div class="job-list" id="job-results-list">
-            <div class="empty-state">打开 BOSS 直聘职位列表页后，点击「扫描当前页」查看 5 维可解释匹配结果。</div>
+            <div class="empty-state">
+              <div class="empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+              </div>
+              <p class="empty-title">暂无扫描结果</p>
+              <p class="empty-desc">打开 BOSS 直聘职位列表页后，点击「扫描当前页」查看 5 维可解释匹配结果。</p>
+            </div>
           </div>
         </div>
       </section>
@@ -258,7 +271,7 @@
       <section class="tab-panel" id="tab-profile" role="tabpanel" aria-labelledby="tab-btn-profile">
         <div class="profile-status-bar" id="profile-status-bar">
           <span class="badge badge-warn" id="profile-confirm-badge">待确认</span>
-          <span class="profile-version-text" id="profile-version-text">版本 v0 · 尚未确认生效</span>
+          <span class="profile-version-text num-tabular" id="profile-version-text">版本 v0 · 尚未确认生效</span>
         </div>
 
         <form class="card form-stack" id="form-profile" novalidate>
@@ -338,7 +351,7 @@
 
           <div class="inline-feedback" id="profile-feedback" hidden></div>
 
-          <!-- 毛玻璃粘性保存栏 -->
+          <!-- 轻毛玻璃粘性保存栏 -->
           <div class="sticky-save-bar" id="profile-sticky-bar">
             <div class="sticky-save-info">
               <span class="sticky-dot" id="profile-dirty-dot" hidden></span>
@@ -354,23 +367,23 @@
         <div class="stats-grid-4">
           <div class="stat-card">
             <span class="stat-label">今日已沟通</span>
-            <strong class="stat-val" id="stat-today-greeted">0</strong>
-            <span class="stat-sub" id="stat-today-remaining">剩余额度 300</span>
+            <strong class="stat-val num-tabular" id="stat-today-greeted">0</strong>
+            <span class="stat-sub num-tabular" id="stat-today-remaining">剩余额度 300</span>
           </div>
           <div class="stat-card">
             <span class="stat-label">累计已沟通</span>
-            <strong class="stat-val" id="stat-all-greeted">0</strong>
-            <span class="stat-sub" id="stat-all-anomalies">未知 0 · 失败 0</span>
+            <strong class="stat-val num-tabular" id="stat-all-greeted">0</strong>
+            <span class="stat-sub num-tabular" id="stat-all-anomalies">未知 0 · 失败 0</span>
           </div>
           <div class="stat-card stat-card-teal">
             <span class="stat-label">累计回复率</span>
-            <strong class="stat-val" id="stat-response-rate">0.0%</strong>
-            <span class="stat-sub" id="stat-reply-sub">回复 0 · 今日 +0</span>
+            <strong class="stat-val num-tabular" id="stat-response-rate">0.0%</strong>
+            <span class="stat-sub num-tabular" id="stat-reply-sub">回复 0 · 今日 +0</span>
           </div>
           <div class="stat-card stat-card-green">
             <span class="stat-label">累计面试率</span>
-            <strong class="stat-val" id="stat-interview-rate">0.0%</strong>
-            <span class="stat-sub" id="stat-interview-sub">面试 0 · 不合适 0</span>
+            <strong class="stat-val num-tabular" id="stat-interview-rate">0.0%</strong>
+            <span class="stat-sub num-tabular" id="stat-interview-sub">面试 0 · 不合适 0</span>
           </div>
         </div>
 
@@ -385,8 +398,15 @@
           </div>
           <div class="chart-wrap">
             <canvas id="trend-canvas" aria-label="近7天沟通与回复趋势图"></canvas>
-            <div class="chart-tooltip" id="trend-tooltip" role="tooltip" hidden></div>
-            <div class="chart-empty" id="trend-empty" hidden>暂无近 7 天沟通记录</div>
+            <div class="chart-tooltip num-tabular" id="trend-tooltip" role="tooltip" hidden></div>
+            <div class="chart-empty" id="trend-empty" hidden>
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="20" x2="18" y2="10"></line>
+                <line x1="12" y1="20" x2="12" y2="4"></line>
+                <line x1="6" y1="20" x2="6" y2="14"></line>
+              </svg>
+              <span>暂无近 7 天沟通记录</span>
+            </div>
           </div>
         </div>
 
@@ -395,7 +415,7 @@
           <div class="card-head">
             <div class="card-head-left">
               <h2 class="card-title">已沟通去重台账</h2>
-              <span class="count-pill" id="records-count">0</span>
+              <span class="count-pill num-tabular" id="records-count">0</span>
             </div>
             <button type="button" class="btn btn-ghost btn-xs" id="btn-refresh-records">刷新</button>
           </div>
@@ -424,7 +444,18 @@
             </select>
           </div>
           <div class="records-list" id="records-list">
-            <div class="empty-state">暂无已沟通记录。</div>
+            <div class="empty-state">
+              <div class="empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="16" y1="13" x2="8" y2="13"></line>
+                  <line x1="16" y1="17" x2="8" y2="17"></line>
+                </svg>
+              </div>
+              <p class="empty-title">暂无沟通台账</p>
+              <p class="empty-desc">完成自动或手动沟通后，记录将自动归档在此用于去重与回复率统计。</p>
+            </div>
           </div>
         </div>
       </section>
@@ -438,8 +469,8 @@
               <button type="button" class="q-pill" data-log-filter="warn_error">仅看异常</button>
             </div>
             <div class="toolbar-actions">
-              <button type="button" class="btn btn-soft btn-xs" id="btn-export-logs">导出 JSON</button>
-              <button type="button" class="btn btn-outline-danger btn-xs" id="btn-clear-logs">清空日志</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btn-export-logs">导出 JSON</button>
+              <button type="button" class="btn btn-danger-soft btn-xs" id="btn-clear-logs">清空日志</button>
             </div>
           </div>
 
@@ -453,19 +484,28 @@
               <option value="error">ERROR</option>
             </select>
           </div>
-          <p class="log-safety-note">说明：清空运行日志仅删除此处排障记录，绝不影响已沟通去重台账与回复率数据。</p>
+          <p class="log-safety-note">清空运行日志仅删除此处排障记录，绝不影响已沟通去重台账与回复率数据。</p>
         </div>
 
         <div class="card card-list">
           <div class="card-head">
             <div class="card-head-left">
               <h2 class="card-title">最近执行日志</h2>
-              <span class="count-pill" id="logs-count">0</span>
+              <span class="count-pill num-tabular" id="logs-count">0</span>
             </div>
             <button type="button" class="btn btn-ghost btn-xs" id="btn-refresh-logs">刷新</button>
           </div>
           <div class="logs-list" id="logs-list">
-            <div class="empty-state">暂无运行日志。</div>
+            <div class="empty-state">
+              <div class="empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="4 17 10 11 4 5"></polyline>
+                  <line x1="12" y1="19" x2="20" y2="19"></line>
+                </svg>
+              </div>
+              <p class="empty-title">暂无运行日志</p>
+              <p class="empty-desc">开始扫描或自动执行后，各阶段事件与诊断记录会实时显示在这里。</p>
+            </div>
           </div>
         </div>
       </section>
@@ -527,7 +567,7 @@
           <div id="guide-disclaimer-slot"></div>
         </div>
         <div class="guide-modal-foot" id="guide-modal-foot">
-          <button type="button" class="btn btn-outline btn-sm" id="btn-guide-goto-options">前往详细规则设置</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-guide-goto-options">前往详细规则设置</button>
           <button type="button" class="btn btn-primary btn-sm" id="btn-guide-ok">我知道了</button>
         </div>
       </div>
