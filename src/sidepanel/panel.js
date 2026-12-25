@@ -180,6 +180,8 @@ const els = {
   btnConfirmOnboarding: document.getElementById('btn-confirm-onboarding'),
 
   // Tab 按钮与面板
+  tabsNav: document.querySelector('.sp-tabs'),
+  tabsThumb: document.getElementById('sp-tabs-thumb'),
   tabBtns: Array.from(document.querySelectorAll('.tab-btn')),
   tabPanels: {
     exec: document.getElementById('tab-exec'),
@@ -356,8 +358,12 @@ function syncTheme(pref, { redrawChart = true } = {}) {
   state.themePref = pref || 'light';
   const resolved = applyTheme(state.themePref);
   updateThemeButtonTooltip(resolved);
-  if (redrawChart && state.activeTab === 'records') {
-    drawTrendChart(state.stats?.trend7Days || []);
+  if (redrawChart) {
+    requestAnimationFrame(() => {
+      if (state.activeTab === 'records') {
+        drawTrendChart(state.stats?.trend7Days || []);
+      }
+    });
   }
 }
 
@@ -762,6 +768,29 @@ function computeJobsSignature(jobs, filterVal, manualExcluded) {
   return parts.join('|');
 }
 
+function renderEmptyStateHtml(iconType, title, desc) {
+  let svgInner = '';
+  if (iconType === 'search') {
+    svgInner =
+      '<circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>';
+  } else if (iconType === 'records') {
+    svgInner =
+      '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line>';
+  } else {
+    svgInner =
+      '<polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line>';
+  }
+  return `
+    <div class="empty-state">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${svgInner}</svg>
+      </div>
+      <p class="empty-title">${escapeHtml(title)}</p>
+      <p class="empty-desc">${escapeHtml(desc)}</p>
+    </div>
+  `;
+}
+
 function renderJobResultsList(force = false) {
   const allJobs = Array.isArray(state.pageSnapshot.jobs) ? state.pageSnapshot.jobs : [];
   const filterVal = els.filterJobStatus.value;
@@ -779,11 +808,18 @@ function renderJobResultsList(force = false) {
   els.jobListCount.textContent = `${filtered.length}/${allJobs.length}`;
 
   if (filtered.length === 0) {
-    const emptyMsg =
+    els.jobResultsList.innerHTML =
       allJobs.length === 0
-        ? '打开 BOSS 直聘职位列表页后，点击「扫描当前页」查看 5 维可解释匹配结果。'
-        : '当前筛选条件下无匹配职位，可切换上方快捷筛选或下拉框查看。';
-    els.jobResultsList.innerHTML = `<div class="empty-state">${escapeHtml(emptyMsg)}</div>`;
+        ? renderEmptyStateHtml(
+            'search',
+            '暂无扫描结果',
+            '打开 BOSS 直聘职位列表页后，点击「扫描当前页」查看 5 维可解释匹配结果。'
+          )
+        : renderEmptyStateHtml(
+            'search',
+            '当前筛选下无匹配职位',
+            '可点击上方其他指标胶囊或切换状态下拉框查看其余职位。'
+          );
     return;
   }
 
@@ -827,7 +863,7 @@ function renderJobResultsList(force = false) {
         summaryLineHtml = `<div class="job-summary-line">${previewChips}${moreChip}</div>`;
       }
 
-      // 展开态 6 维微型横向进度条
+      // 展开态 5 维微型横向进度条（对应 theme.css --dim-* 语义色）
       const dims = job.dimensions || {};
       const dimBarsHtml = Object.entries(DIMENSION_LABELS)
         .map(([k, label]) => {
@@ -835,7 +871,9 @@ function renderJobResultsList(force = false) {
           const unconfigured = Boolean(d && d.configured === false);
           const rawScore = !unconfigured && d && typeof d.rawScore === 'number' ? clamp(Math.round(d.rawScore), 0, 100, 0) : 0;
           const displayVal = unconfigured ? '不限' : d && typeof d.rawScore === 'number' ? `${rawScore}` : '-';
-          const rowCls = unconfigured ? 'dim-bar-row is-unconfigured' : 'dim-bar-row';
+          const rowCls = unconfigured
+            ? `dim-bar-row dim-${k} is-unconfigured`
+            : `dim-bar-row dim-${k}`;
           return `
             <div class="${rowCls}">
               <div class="dim-bar-top"><span>${escapeHtml(label)}</span><strong>${escapeHtml(displayVal)}</strong></div>
@@ -1119,17 +1157,19 @@ function drawRoundedTopRect(ctx, x, y, w, h, radius) {
 
 function getThemeChartPalette() {
   const cs = getComputedStyle(document.documentElement);
-  const readVar = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
-  const isDark = document.documentElement.dataset.theme === 'dark';
+  const readVar = (name) => cs.getPropertyValue(name).trim();
+  const fontMain = readVar('--font-main') || 'sans-serif';
   return {
-    greetedBar: readVar('--chart-greeted', isDark ? '#e68a4c' : '#d97736'),
-    repliedBar: readVar('--chart-replied', isDark ? '#5ca4c4' : '#3b6b82'),
-    grid: readVar('--border', '#e8dfd3'),
-    axis: readVar('--border-strong', '#d5c7b6'),
-    mutedText: readVar('--text-muted', '#85776b'),
-    labelText: readVar('--text-secondary', '#5c5047'),
-    valueText: readVar('--text-primary', '#29211b'),
-    hoverCol: isDark ? 'rgba(230, 138, 76, 0.14)' : 'rgba(217, 119, 54, 0.1)'
+    greetedBar: readVar('--chart-greeted') || readVar('--accent'),
+    repliedBar: readVar('--chart-replied') || readVar('--green-solid'),
+    grid: readVar('--chart-grid') || readVar('--separator'),
+    axis: readVar('--chart-axis') || readVar('--border-strong'),
+    mutedText: readVar('--text-muted') || readVar('--chart-label'),
+    labelText: readVar('--chart-label') || readVar('--text-secondary'),
+    valueText: readVar('--text-primary'),
+    hoverCol: readVar('--chart-bar-bg') || readVar('--accent-soft'),
+    fontMain,
+    fontDisplay: readVar('--font-display') || fontMain
   };
 }
 
@@ -1164,10 +1204,10 @@ function drawTrendChart(trend7Days = []) {
   els.trendEmpty.hidden = true;
 
   const palette = getThemeChartPalette();
-  const padTop = 18;
+  const padTop = 20;
   const padRight = 10;
-  const padBottom = 26;
-  const padLeft = 30;
+  const padBottom = 28;
+  const padLeft = 32;
   const plotW = Math.max(20, cssW - padLeft - padRight);
   const plotH = Math.max(20, cssH - padTop - padBottom);
   const groupW = plotW / items.length;
@@ -1187,7 +1227,7 @@ function drawTrendChart(trend7Days = []) {
   const yMax = ticks[ticks.length - 1] || 1;
 
   // 水平网格线与唯一 Y 轴整数刻度
-  ctx.font = '10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+  ctx.font = `11px ${palette.fontMain}`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
 
@@ -1201,12 +1241,13 @@ function drawTrendChart(trend7Days = []) {
     ctx.stroke();
 
     ctx.fillStyle = palette.mutedText;
-    ctx.fillText(String(tick), padLeft - 6, y);
+    ctx.fillText(String(tick), padLeft - 8, y);
   }
 
-  // 7 组并列圆角渐变柱
-  const barGap = 3;
-  const barW = Math.max(5, Math.min(14, Math.floor((groupW - 10) / 2)));
+  // 7 组并列平滑胶囊圆角柱
+  const barGap = 4;
+  const barW = Math.max(6, Math.min(13, Math.floor((groupW - 12) / 2)));
+  const barRadius = Math.min(barW / 2, 6);
 
   items.forEach((item, idx) => {
     const colLeft = padLeft + groupW * idx;
@@ -1215,9 +1256,9 @@ function drawTrendChart(trend7Days = []) {
     if (idx === state.chartHoverIndex) {
       ctx.fillStyle = palette.hoverCol;
       ctx.beginPath();
-      ctx.roundRect?.(colLeft + 2, padTop - 4, groupW - 4, plotH + 4, 6);
+      ctx.roundRect?.(colLeft + 2, padTop - 4, groupW - 4, plotH + 6, 8);
       if (!ctx.roundRect) {
-        ctx.rect(colLeft + 2, padTop - 4, groupW - 4, plotH + 4);
+        ctx.rect(colLeft + 2, padTop - 4, groupW - 4, plotH + 6);
       }
       ctx.fill();
     }
@@ -1232,28 +1273,31 @@ function drawTrendChart(trend7Days = []) {
     const gY = padTop + plotH - gH;
     const rY = padTop + plotH - rH;
 
+    ctx.font = `600 10.5px ${palette.fontDisplay}`;
+
     if (greeted > 0) {
       ctx.fillStyle = palette.greetedBar;
-      drawRoundedTopRect(ctx, gX, gY, barW, gH, 3);
+      drawRoundedTopRect(ctx, gX, gY, barW, gH, barRadius);
       ctx.fillStyle = palette.greetedBar;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      ctx.fillText(String(greeted), gX + barW / 2, gY - 2);
+      ctx.fillText(String(greeted), gX + barW / 2, gY - 3);
     }
 
     if (replied > 0) {
       ctx.fillStyle = palette.repliedBar;
-      drawRoundedTopRect(ctx, rX, rY, barW, rH, 3);
+      drawRoundedTopRect(ctx, rX, rY, barW, rH, barRadius);
       ctx.fillStyle = palette.repliedBar;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      ctx.fillText(String(replied), rX + barW / 2, rY - 2);
+      ctx.fillText(String(replied), rX + barW / 2, rY - 3);
     }
 
+    ctx.font = `${idx === state.chartHoverIndex ? '600 ' : ''}11px ${palette.fontMain}`;
     ctx.fillStyle = idx === state.chartHoverIndex ? palette.valueText : palette.labelText;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillText(String(item.label || item.date?.slice(5) || ''), centerX, padTop + plotH + 7);
+    ctx.fillText(String(item.label || item.date?.slice(5) || ''), centerX, padTop + plotH + 9);
   });
 }
 
@@ -1368,7 +1412,11 @@ function renderRecordsList() {
   els.recordsCount.textContent = String(list.length);
 
   if (list.length === 0) {
-    els.recordsList.innerHTML = '<div class="empty-state">当前筛选条件下暂无已沟通记录。</div>';
+    els.recordsList.innerHTML = renderEmptyStateHtml(
+      'records',
+      '暂无匹配沟通记录',
+      '可切换筛选胶囊、清空搜索词，或在执行沟通后查看台账统计。'
+    );
     return;
   }
 
@@ -1506,7 +1554,11 @@ function renderLogsList() {
   els.logsCount.textContent = `${filtered.length}/${state.logs.length}`;
 
   if (filtered.length === 0) {
-    els.logsList.innerHTML = '<div class="empty-state">当前条件下暂无匹配的运行日志。</div>';
+    els.logsList.innerHTML = renderEmptyStateHtml(
+      'logs',
+      '暂无匹配运行日志',
+      '尝试切换日志级别或清空搜索关键词以查看完整记录。'
+    );
     return;
   }
 
@@ -2106,6 +2158,20 @@ async function handleJobCardAction(event) {
 
 // ================== Tab 切换与事件绑定 ==================
 
+function updateTabSlider() {
+  const thumb = els.tabsThumb;
+  const nav = els.tabsNav;
+  if (!thumb || !nav) return;
+  const activeBtn = els.tabBtns.find((btn) => btn.classList.contains('is-active'));
+  if (!activeBtn) return;
+
+  const left = activeBtn.offsetLeft - 3;
+  const width = activeBtn.offsetWidth;
+  if (width <= 0) return;
+  thumb.style.width = `${width}px`;
+  thumb.style.transform = `translateX(${Math.max(0, left)}px)`;
+}
+
 function switchTab(tabName) {
   if (!els.tabPanels[tabName]) return;
   state.activeTab = tabName;
@@ -2114,10 +2180,12 @@ function switchTab(tabName) {
     const active = btn.dataset.tab === tabName;
     btn.classList.toggle('is-active', active);
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    btn.tabIndex = active ? 0 : -1;
   }
   for (const [name, panel] of Object.entries(els.tabPanels)) {
     panel.classList.toggle('is-active', name === tabName);
   }
+  updateTabSlider();
 
   if (tabName === 'records') {
     Promise.all([refreshStats(), loadRecords()]).then(() => {
@@ -2200,9 +2268,20 @@ function bindEvents() {
   els.chkGreetingAck.addEventListener('change', syncOnboardingBtn);
   els.btnConfirmOnboarding.addEventListener('click', handleConfirmOnboarding);
 
-  // Tab 切换
-  for (const btn of els.tabBtns) {
+  // Tab 切换（点击 + 左右方向键无障碍键盘导航）
+  for (let i = 0; i < els.tabBtns.length; i++) {
+    const btn = els.tabBtns[i];
+    btn.tabIndex = btn.classList.contains('is-active') ? 0 : -1;
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    btn.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const delta = event.key === 'ArrowRight' ? 1 : -1;
+      const nextIdx = (i + delta + els.tabBtns.length) % els.tabBtns.length;
+      const nextBtn = els.tabBtns[nextIdx];
+      switchTab(nextBtn.dataset.tab);
+      nextBtn.focus();
+    });
   }
 
   // Tab 1 执行控制
@@ -2297,14 +2376,19 @@ function bindEvents() {
     }
   });
 
-  // 窗口缩放时重绘高清趋势图
+  // 窗口缩放时重绘高清趋势图与 Segmented Control 滑块位置
+  if (typeof ResizeObserver !== 'undefined' && els.tabsNav) {
+    const tabResizeObserver = new ResizeObserver(() => updateTabSlider());
+    tabResizeObserver.observe(els.tabsNav);
+  }
   window.addEventListener(
     'resize',
     debounce(() => {
+      updateTabSlider();
       if (state.activeTab === 'records') {
         drawTrendChart(state.stats?.trend7Days || []);
       }
-    }, 150)
+    }, 120)
   );
 
   // 监听来自后台 / Content Script 的推送事件
@@ -2401,9 +2485,11 @@ async function init() {
   const themeState = initTheme((resolved, pref) => {
     state.themePref = pref;
     updateThemeButtonTooltip(resolved);
-    if (state.activeTab === 'records') {
-      drawTrendChart(state.stats?.trend7Days || []);
-    }
+    requestAnimationFrame(() => {
+      if (state.activeTab === 'records') {
+        drawTrendChart(state.stats?.trend7Days || []);
+      }
+    });
   });
   state.themePref = themeState.pref;
   updateThemeButtonTooltip(themeState.resolved);
@@ -2414,6 +2500,7 @@ async function init() {
   initSidePanelFirstRunGate();
   renderVersion();
   bindEvents();
+  requestAnimationFrame(() => updateTabSlider());
   state.activeTabId = await queryCurrentActiveTabId();
   connectLifecyclePort();
   await refreshBackgroundState();

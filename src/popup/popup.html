@@ -39,7 +39,7 @@
           </svg>
         </button>
         <button type="button" class="pop-guide-btn" id="btn-open-guide">使用说明</button>
-        <span class="pop-version" id="popup-version">v-</span>
+        <span class="pop-version num-tabular" id="popup-version">v-</span>
       </div>
     </header>
 
@@ -48,11 +48,11 @@
       <section class="pop-live-console" id="pop-live-console" aria-label="实时运行态迷你控台" hidden>
         <div class="pop-live-top">
           <div class="pop-live-info">
-            <strong class="pop-live-status" id="pop-live-status">自动执行中</strong>
-            <span class="pop-live-progress-text" id="pop-live-progress-text">本次已发 0 / 150</span>
+            <strong class="pop-live-status num-tabular" id="pop-live-status">自动执行中</strong>
+            <span class="pop-live-progress-text num-tabular" id="pop-live-progress-text">本次已发 0 / 150</span>
           </div>
           <div class="pop-live-actions">
-            <button type="button" class="btn btn-outline btn-xs" id="btn-live-pause-resume">暂停</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="btn-live-pause-resume">暂停</button>
             <button type="button" class="btn btn-danger-soft btn-xs" id="btn-live-estop">急停</button>
           </div>
         </div>
@@ -65,19 +65,19 @@
       <section class="pop-metrics" aria-label="核心统计指标">
         <div class="metric-box">
           <span class="metric-label">今日沟通</span>
-          <strong class="metric-value" id="pop-today">0 / 300</strong>
+          <strong class="metric-value num-tabular" id="pop-today">0 / 300</strong>
         </div>
         <div class="metric-box">
           <span class="metric-label">累计沟通</span>
-          <strong class="metric-value" id="pop-total">0</strong>
+          <strong class="metric-value num-tabular" id="pop-total">0</strong>
         </div>
         <div class="metric-box metric-accent">
           <span class="metric-label">累计回复率</span>
-          <strong class="metric-value" id="pop-reply-rate">0.0%</strong>
+          <strong class="metric-value num-tabular" id="pop-reply-rate">0.0%</strong>
         </div>
         <div class="metric-box metric-green">
           <span class="metric-label">约面试数</span>
-          <strong class="metric-value" id="pop-interview">0</strong>
+          <strong class="metric-value num-tabular" id="pop-interview">0</strong>
         </div>
       </section>
 
@@ -85,7 +85,7 @@
         <div class="toggle-row">
           <div class="toggle-text">
             <strong class="toggle-title">自动打招呼总开关</strong>
-            <span class="toggle-sub" id="pop-master-desc">默认关闭，受监督运行</span>
+            <span class="toggle-sub num-tabular" id="pop-master-desc">默认关闭，受监督运行</span>
           </div>
           <label class="switch" aria-label="自动打招呼总开关">
             <input type="checkbox" id="pop-master-toggle">
@@ -106,7 +106,7 @@
           </svg>
           <span>打开侧边栏</span>
         </button>
-        <button type="button" class="btn btn-outline" id="btn-open-options">
+        <button type="button" class="btn btn-secondary" id="btn-open-options">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -140,7 +140,7 @@
           <div id="pop-guide-disclaimer-slot"></div>
         </div>
         <div class="pop-guide-foot" id="pop-guide-foot">
-          <button type="button" class="btn btn-outline btn-xs" id="btn-guide-options">前往规则设置</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-guide-options">前往规则设置</button>
           <button type="button" class="btn btn-primary btn-xs" id="btn-guide-ok">我知道了</button>
         </div>
       </div>

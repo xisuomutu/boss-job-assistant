@@ -1,12 +1,83 @@
-/* Boss 智能求职助手 - 极简扁平纯色双段微标签与卡片定位样式
- * 严格限定 .bja-* 命名空间，零毛玻璃、零渐变、零发光阴影、零蓝紫色
- * 绝不修改平台列表顺序、绝不覆盖或隐藏原操作按钮
+/**
+ * BOSS直聘智能筛选助手 · BOSS 网页内注入轻透玻璃胶囊角标与卡片定位样式（Apple HIG 方案 C）
+ * 严格限定 .bja-* 作用域：
+ * - 不定义 :root 或任何全局选择器，零污染 BOSS 网页样式
+ * - 所有颜色、圆角、玻璃模糊、细描边、物理微阴影与动效收敛至局部 --bja-* 变量
+ * - 规则主体零硬编码色值，绝不修改平台列表顺序、绝不覆盖或隐藏原操作按钮
  */
 
 .bja-card-host {
   position: relative !important;
 }
 
+/* ================= 局部 Apple HIG + Liquid Glass 变量（严禁污染 :root） ================= */
+.bja-badge,
+.bja-highlight-pulse {
+  --bja-font: "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif;
+  --bja-font-display: "SF Pro Display", -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI Variable Display", "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif;
+  --bja-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --bja-dur-fast: 150ms;
+  --bja-dur-base: 220ms;
+  --bja-radius-pill: 980px;
+
+  /* Apple 轻透玻璃表面、细描边与物理微阴影 */
+  --bja-glass-bg: rgba(255, 255, 255, 0.84);
+  --bja-blur: saturate(180%) blur(10px);
+  --bja-divider: rgba(0, 0, 0, 0.08);
+  --bja-shadow-glass: 0 2px 8px rgba(0, 0, 0, 0.07),
+    0 0.5px 1.5px rgba(0, 0, 0, 0.05),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.72);
+  --bja-focus-ring: rgba(0, 113, 227, 0.28);
+
+  /* Apple Web 标志蓝（主强调色 / 可发送 / 发送中 / 已回复） */
+  --bja-accent: #0071E3;
+  --bja-accent-deep: #0066CC;
+  --bja-accent-soft: rgba(0, 113, 227, 0.11);
+  --bja-accent-soft-2: rgba(0, 113, 227, 0.16);
+  --bja-accent-border: rgba(0, 113, 227, 0.24);
+
+  /* Apple 语义青（候选） */
+  --bja-teal: #007A99;
+  --bja-teal-deep: #00627A;
+  --bja-teal-soft: rgba(48, 176, 199, 0.14);
+  --bja-teal-border: rgba(48, 176, 199, 0.28);
+
+  /* Apple 语义绿（已发送 / 约面试） */
+  --bja-green: #248A3D;
+  --bja-green-deep: #1B6E2F;
+  --bja-green-soft: rgba(52, 199, 89, 0.14);
+  --bja-green-soft-2: rgba(52, 199, 89, 0.20);
+  --bja-green-border: rgba(52, 199, 89, 0.28);
+
+  /* Apple 语义橙（待确认 / 结果未知） */
+  --bja-orange: #B85A00;
+  --bja-orange-deep: #964800;
+  --bja-orange-soft: rgba(255, 149, 0, 0.14);
+  --bja-orange-soft-2: rgba(255, 149, 0, 0.20);
+  --bja-orange-border: rgba(255, 149, 0, 0.28);
+
+  /* Apple 语义红（发送失败 / 解析失败） */
+  --bja-red: #D70015;
+  --bja-red-deep: #B50012;
+  --bja-red-soft: rgba(255, 59, 48, 0.12);
+  --bja-red-border: rgba(255, 59, 48, 0.26);
+
+  /* Apple 中性灰（已跳过 / 已排除 / 不合适 / 已沟通） */
+  --bja-gray: #6E6E73;
+  --bja-gray-deep: #5E5E63;
+  --bja-gray-darker: #48484A;
+  --bja-gray-soft: rgba(118, 118, 128, 0.11);
+  --bja-gray-soft-2: rgba(118, 118, 128, 0.16);
+  --bja-gray-border: rgba(0, 0, 0, 0.10);
+
+  /* 默认双段轻透玻璃槽 */
+  --bja-score-bg: var(--bja-gray-soft);
+  --bja-score-fg: var(--bja-gray-deep);
+  --bja-state-fg: var(--bja-gray);
+  --bja-badge-border: var(--bja-gray-border);
+}
+
+/* ================= 轻透玻璃双段评分与状态胶囊 ================= */
 .bja-badge {
   position: absolute;
   right: 10px;
@@ -15,30 +86,40 @@
   display: inline-flex;
   align-items: stretch;
   gap: 0;
-  max-width: 196px;
+  max-width: 204px;
   padding: 0;
-  border-radius: 4px;
+  border-radius: var(--bja-radius-pill);
   overflow: hidden;
-  font-family: "SimSun", "Songti SC", "NSimSun", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+  font-family: var(--bja-font);
   font-size: 11px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1.45;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.01em;
   white-space: nowrap;
   pointer-events: none;
   user-select: none;
-  border: none;
-  box-shadow: none;
+  background: var(--bja-glass-bg);
+  backdrop-filter: var(--bja-blur);
+  -webkit-backdrop-filter: var(--bja-blur);
+  color: var(--bja-state-fg);
+  border: 0.5px solid var(--bja-badge-border);
+  box-shadow: var(--bja-shadow-glass);
   box-sizing: border-box;
+  transition: opacity var(--bja-dur-fast) var(--bja-ease),
+    transform var(--bja-dur-fast) var(--bja-ease);
 }
 
 .bja-badge-score {
   display: inline-flex;
   align-items: center;
-  padding: 2px 6px;
-  color: #ffffff;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  padding: 2px 7px 2px 8px;
+  background: var(--bja-score-bg);
+  color: var(--bja-score-fg);
+  font-family: var(--bja-font-display);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+  border-right: 0.5px solid var(--bja-divider);
   flex-shrink: 0;
   box-sizing: border-box;
 }
@@ -46,132 +127,131 @@
 .bja-badge-state {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
-  color: #ffffff;
+  padding: 2px 8px 2px 7px;
+  background: transparent;
+  color: var(--bja-state-fg);
+  font-family: var(--bja-font);
   overflow: hidden;
   text-overflow: ellipsis;
   box-sizing: border-box;
 }
 
+.bja-badge--has-score .bja-badge-state {
+  padding-left: 7px;
+  padding-right: 9px;
+}
+
 .bja-badge--no-score .bja-badge-state,
 .bja-badge-state:only-child {
-  padding: 2px 8px;
+  padding: 2px 10px;
 }
 
-/* 可发送：纯色暖赤陶双段 */
-.bja-badge--ready,
-.bja-badge--ready .bja-badge-state {
-  background: #d97736;
-}
-.bja-badge--ready .bja-badge-score {
-  background: #a84b18;
+/* ================= 15 种状态轻透语义映射（无厚重实心色块） ================= */
+
+/* 可发送：Apple Web 标志蓝 */
+.bja-badge--ready {
+  --bja-score-bg: var(--bja-accent-soft);
+  --bja-score-fg: var(--bja-accent-deep);
+  --bja-state-fg: var(--bja-accent);
+  --bja-badge-border: var(--bja-accent-border);
 }
 
-/* 候选：暖琥珀金双段 */
-.bja-badge--candidate,
-.bja-badge--candidate .bja-badge-state {
-  background: #ca8a04;
-}
-.bja-badge--candidate .bja-badge-score {
-  background: #854d0e;
-}
-
-/* 发送中：暖古铜双段 */
-.bja-badge--sending,
-.bja-badge--sending .bja-badge-state {
-  background: #b46927;
-}
-.bja-badge--sending .bja-badge-score {
-  background: #7c4416;
+/* 候选：克制语义青 */
+.bja-badge--candidate {
+  --bja-score-bg: var(--bja-teal-soft);
+  --bja-score-fg: var(--bja-teal-deep);
+  --bja-state-fg: var(--bja-teal);
+  --bja-badge-border: var(--bja-teal-border);
 }
 
-/* 已发送：暖橄榄绿双段 */
-.bja-badge--sent,
-.bja-badge--sent .bja-badge-state {
-  background: #4d7c3f;
-}
-.bja-badge--sent .bja-badge-score {
-  background: #345729;
-}
-
-/* 已回复：焦糖褐双段 */
-.bja-badge--replied,
-.bja-badge--replied .bja-badge-state {
-  background: #9a6324;
-}
-.bja-badge--replied .bja-badge-score {
-  background: #6e4415;
+/* 发送中：标志蓝微加强 */
+.bja-badge--sending {
+  --bja-score-bg: var(--bja-accent-soft-2);
+  --bja-score-fg: var(--bja-accent-deep);
+  --bja-state-fg: var(--bja-accent);
+  --bja-badge-border: var(--bja-accent-border);
 }
 
-/* 约面试：深苔绿双段（无蓝紫） */
-.bja-badge--interview,
-.bja-badge--interview .bja-badge-state {
-  background: #3f7036;
-}
-.bja-badge--interview .bja-badge-score {
-  background: #294d22;
-}
-
-/* 待确认：暖姜黄双段 */
-.bja-badge--needs_confirm,
-.bja-badge--needs_confirm .bja-badge-state {
-  background: #c47a14;
-}
-.bja-badge--needs_confirm .bja-badge-score {
-  background: #8a520a;
+/* 已发送：Apple 成功绿 */
+.bja-badge--sent {
+  --bja-score-bg: var(--bja-green-soft);
+  --bja-score-fg: var(--bja-green-deep);
+  --bja-state-fg: var(--bja-green);
+  --bja-badge-border: var(--bja-green-border);
 }
 
-/* 结果未知：深赤橘警示双段 */
-.bja-badge--unknown_result,
-.bja-badge--unknown_result .bja-badge-state {
-  background: #d4501a;
-}
-.bja-badge--unknown_result .bja-badge-score {
-  background: #91330e;
+/* 已回复：深信息蓝 */
+.bja-badge--replied {
+  --bja-score-bg: var(--bja-accent-soft-2);
+  --bja-score-fg: var(--bja-accent-deep);
+  --bja-state-fg: var(--bja-accent-deep);
+  --bja-badge-border: var(--bja-accent-border);
 }
 
-/* 发送失败 / 解析失败：砖红双段 */
+/* 约面试：深翠成功绿 */
+.bja-badge--interview {
+  --bja-score-bg: var(--bja-green-soft-2);
+  --bja-score-fg: var(--bja-green-deep);
+  --bja-state-fg: var(--bja-green-deep);
+  --bja-badge-border: var(--bja-green-border);
+}
+
+/* 待确认：Apple 提醒橙 */
+.bja-badge--needs_confirm {
+  --bja-score-bg: var(--bja-orange-soft);
+  --bja-score-fg: var(--bja-orange-deep);
+  --bja-state-fg: var(--bja-orange);
+  --bja-badge-border: var(--bja-orange-border);
+}
+
+/* 结果未知：深橙警示 */
+.bja-badge--unknown_result {
+  --bja-score-bg: var(--bja-orange-soft-2);
+  --bja-score-fg: var(--bja-orange-deep);
+  --bja-state-fg: var(--bja-orange-deep);
+  --bja-badge-border: var(--bja-orange-border);
+}
+
+/* 发送失败 / 解析失败：Apple 危险红 */
 .bja-badge--failed,
-.bja-badge--failed .bja-badge-state,
-.bja-badge--parse_failed,
-.bja-badge--parse_failed .bja-badge-state {
-  background: #c23b2b;
-}
-.bja-badge--failed .bja-badge-score,
-.bja-badge--parse_failed .bja-badge-score {
-  background: #8f261b;
+.bja-badge--parse_failed {
+  --bja-score-bg: var(--bja-red-soft);
+  --bja-score-fg: var(--bja-red-deep);
+  --bja-state-fg: var(--bja-red);
+  --bja-badge-border: var(--bja-red-border);
 }
 
-/* 已跳过 / 已排除 / 不合适：暖褐灰双段 */
+/* 已跳过 / 已排除 / 不合适：Apple 中性灰 */
 .bja-badge--skipped,
-.bja-badge--skipped .bja-badge-state,
 .bja-badge--excluded,
-.bja-badge--excluded .bja-badge-state,
-.bja-badge--rejected,
-.bja-badge--rejected .bja-badge-state {
-  background: #85776b;
-}
-.bja-badge--skipped .bja-badge-score,
-.bja-badge--excluded .bja-badge-score,
-.bja-badge--rejected .bja-badge-score {
-  background: #665a50;
+.bja-badge--rejected {
+  --bja-score-bg: var(--bja-gray-soft);
+  --bja-score-fg: var(--bja-gray-deep);
+  --bja-state-fg: var(--bja-gray);
+  --bja-badge-border: var(--bja-gray-border);
 }
 
-/* 已沟通 / 外部已处理：深可可灰双段 */
+/* 已沟通 / 外部已处理：深中性灰 */
 .bja-badge--already_communicated,
-.bja-badge--already_communicated .bja-badge-state,
-.bja-badge--external_processed,
-.bja-badge--external_processed .bja-badge-state {
-  background: #665a50;
-}
-.bja-badge--already_communicated .bja-badge-score,
-.bja-badge--external_processed .bja-badge-score {
-  background: #4a4038;
+.bja-badge--external_processed {
+  --bja-score-bg: var(--bja-gray-soft-2);
+  --bja-score-fg: var(--bja-gray-darker);
+  --bja-state-fg: var(--bja-gray-deep);
+  --bja-badge-border: var(--bja-gray-border);
 }
 
-/* 卡片定位：干净克制暖赤陶实线边框，无发光阴影、无脉冲动画 */
+/* ================= 卡片定位：Apple Web 标志蓝聚焦环 ================= */
 .bja-highlight-pulse {
-  outline: 2px solid #b8561e !important;
+  outline: 2px solid var(--bja-accent) !important;
   outline-offset: 2px !important;
-  box-shadow: none !important;
+  box-shadow: 0 0 0 4px var(--bja-focus-ring) !important;
+  transition: outline-color var(--bja-dur-base) var(--bja-ease),
+    box-shadow var(--bja-dur-base) var(--bja-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bja-badge,
+  .bja-highlight-pulse {
+    transition: none;
+  }
 }

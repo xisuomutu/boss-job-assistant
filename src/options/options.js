@@ -1,10 +1,10 @@
 /**
- * Options 完整配置页逻辑（「清新效率风」焕新版）
+ * Options 完整配置页逻辑（Apple HIG macOS / iOS 风格）
  * - 统一深浅主题切换（initTheme / applyTheme / getNextTheme）与跨页同步
  * - 左侧固定目录 ScrollSpy + 分区未保存小圆点 + 实时校验状态胶囊
- * - 六维权重策略预设、六色堆叠占比彩条、滑块与精准输入框双向联动
- * - 底部毛玻璃悬浮保存栏（精准追踪 rulesDirty / execDirty，支持一键保存或放弃更改）
- * - 冲突项点击联动定位并脉冲高亮（100% escapeHtml 防护）
+ * - 五维权重策略预设（macOS Segmented Control）、五色堆叠占比彩条、Apple 原生滑块（--range-pct）与精准输入框双向联动
+ * - 吸顶轻毛玻璃保存栏（宽屏吸顶/窄屏贴底，精准追踪 rulesDirty / execDirty，支持一键保存或放弃更改）
+ * - 冲突项点击联动定位并柔和聚焦高亮 + 非阻断配置优化提醒（100% escapeHtml 防护）
  * - 完整保留既有安全护栏、高级执行参数（7 项）、全量备份导出/导入及日志/台账分离清理
  */
 
@@ -496,7 +496,20 @@ function updateDirtyIndicators() {
   }
 }
 
-/* ================= 渲染表单与六维权重联动 ================= */
+/* ================= 渲染表单与五维权重联动 ================= */
+function syncRangeTrackFill(rangeEl) {
+  if (!rangeEl) return;
+  const min = Number(rangeEl.min || 0);
+  const max = Number(rangeEl.max || 100);
+  const val = Number(rangeEl.value || 0);
+  const span = max - min;
+  const ratio = span > 0 ? clamp((val - min) / span, 0, 1, 0) : 0;
+  const pct = ratio * 100;
+  rangeEl.style.setProperty('--range-pct', `${pct.toFixed(1)}%`);
+  rangeEl.style.setProperty('--range-ratio', ratio.toFixed(4));
+  rangeEl.style.setProperty('--range-active', ratio > 0 ? '1' : '0');
+}
+
 function syncPresetButtonsState(values) {
   const presetBtns = [
     { key: 'balanced', btn: els.btnResetWeights },
@@ -507,8 +520,7 @@ function syncPresetButtonsState(values) {
     if (!btn) continue;
     const preset = WEIGHT_PRESETS[key];
     const isMatch = WEIGHT_KEYS.every((dim) => Number(values[dim]) === preset[dim]);
-    btn.classList.toggle('btn-soft', isMatch);
-    btn.classList.toggle('btn-outline', !isMatch);
+    btn.classList.toggle('is-active', isMatch);
     btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
   }
 }
@@ -529,10 +541,11 @@ function updateWeightPreview() {
       sum += num;
     }
 
-    // 同步滑块位置（钳位到 0~100 避免越界）
+    // 同步滑块位置与 Apple 原生轨道已填进度（--range-pct）
     const rangeEl = els.weightRanges[key];
     if (rangeEl) {
       rangeEl.value = String(clamp(Math.round(values[key]), 0, 100, 0));
+      syncRangeTrackFill(rangeEl);
     }
   }
 
@@ -575,6 +588,7 @@ function applyWeightPreset(presetKey, toastLabel) {
     els.weights[key].value = String(preset[key]);
     if (els.weightRanges[key]) {
       els.weightRanges[key].value = String(preset[key]);
+      syncRangeTrackFill(els.weightRanges[key]);
     }
   }
   updateWeightPreview();
@@ -590,6 +604,7 @@ function renderRulesToForm(rules) {
     els.weights[key].value = String(val);
     if (els.weightRanges[key]) {
       els.weightRanges[key].value = String(clamp(Math.round(Number(val) || 0), 0, 100, 0));
+      syncRangeTrackFill(els.weightRanges[key]);
     }
   }
   updateWeightPreview();
@@ -1323,6 +1338,11 @@ function initScrollSpy() {
 
 /* ================= 事件绑定 ================= */
 function bindEvents() {
+  // 首帧立即初始化默认滑块轨道填充进度（防数据返回前空轨闪动）
+  for (const key of WEIGHT_KEYS) {
+    syncRangeTrackFill(els.weightRanges[key]);
+  }
+
   // 主题与使用说明
   els.btnToggleTheme?.addEventListener('click', handleToggleTheme);
   els.btnOpenGuide?.addEventListener('click', openGuideModal);
