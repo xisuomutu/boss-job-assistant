@@ -270,7 +270,10 @@ function evaluatePositionDim(job, profile, customAliases, enableBuiltinPositionA
       matched.push(`${target}(${aliasHitInTitle})`);
       continue;
     }
-    if (enableBuiltinPositionAliases && matchControlledPositionVariant(job.title, target)) {
+    if (
+      enableBuiltinPositionAliases &&
+      variants.some((v) => matchControlledPositionVariant(job.title, v))
+    ) {
       bestScore = Math.max(bestScore, 90);
       matched.push(`${target}(标题变体)`);
       continue;

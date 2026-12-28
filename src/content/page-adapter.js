@@ -9,7 +9,7 @@ import {
   PAGE_TYPES,
   RISK_CONTROL_KEYWORDS
 } from '../shared/constants.js';
-import { cleanText, isAllowedBossHost } from '../shared/utils.js';
+import { cleanText, createScreenWakeLockController, isAllowedBossHost } from '../shared/utils.js';
 import { SELECTORS, findAll, findOne, isElementVisible } from './selectors.js';
 
 const COMM_LIMIT_KEYWORDS = Object.freeze([
@@ -1340,6 +1340,10 @@ export function collectDomDiagnostics(doc = null, win = null) {
 export function createDomPageAdapter(doc = null, win = null) {
   const d = getDefaultDoc(doc);
   const w = getDefaultWin(win, d);
+  const wakeLock = createScreenWakeLockController({
+    nav: w?.navigator || (typeof navigator !== 'undefined' ? navigator : null),
+    doc: d
+  });
   return {
     detectPage: () => detectPage(d, w),
     detectRiskOrBlocker: () => detectRiskOrBlocker(d, w),
@@ -1352,6 +1356,8 @@ export function createDomPageAdapter(doc = null, win = null) {
     scanChatRepliesReadOnly: () => scanChatRepliesReadOnly(d, w),
     collectDomDiagnostics: () => collectDomDiagnostics(d, w),
     isDocumentVisible: () => (d ? d.visibilityState !== 'hidden' : true),
-    getCurrentUrl: () => String(w?.location?.href || d?.location?.href || '')
+    getCurrentUrl: () => String(w?.location?.href || d?.location?.href || ''),
+    acquireScreenWakeLock: () => wakeLock.acquire(),
+    releaseScreenWakeLock: () => wakeLock.release()
   };
 }

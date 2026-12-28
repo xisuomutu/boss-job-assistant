@@ -930,6 +930,7 @@ export class AutoExecutor {
   async pause(reason = '用户手动暂停执行', blockerOverride = null) {
     this.interruptReason = { targetStatus: EXEC_STATUS.PAUSED, reason };
     this._stopHeartbeat();
+    this._releaseWakeLockSafely();
     this.abortController?.abort();
 
     this.status = EXEC_STATUS.PAUSED;
@@ -961,6 +962,7 @@ export class AutoExecutor {
 
     this.interruptReason = { targetStatus: EXEC_STATUS.STOPPED, reason };
     this._stopHeartbeat();
+    this._releaseWakeLockSafely();
     this.abortController?.abort();
 
     const activeSessionId = this.sessionId;
@@ -989,6 +991,7 @@ export class AutoExecutor {
   async emergencyStop(reason = '已触发紧急停止') {
     this.interruptReason = { targetStatus: EXEC_STATUS.STOPPED, reason };
     this._stopHeartbeat();
+    this._releaseWakeLockSafely();
     this.abortController?.abort();
 
     const activeSessionId = this.sessionId;
@@ -1017,6 +1020,7 @@ export class AutoExecutor {
   async _tripBreaker({ targetStatus = EXEC_STATUS.BLOCKED, kind, title, what, sentStatus, nextStep, level = 'warn', detail = null }) {
     this.interruptReason = { targetStatus, reason: what || title };
     this._stopHeartbeat();
+    this._releaseWakeLockSafely();
     this.abortController?.abort();
 
     this.status = targetStatus;
@@ -1078,9 +1082,9 @@ export class AutoExecutor {
         targetStatus: EXEC_STATUS.PAUSED,
         kind: 'tab_hidden',
         title: '标签页不可见，已自动暂停',
-        what: '当前 BOSS 直聘标签页被切换至后台或窗口最小化',
+        what: '当前 BOSS 直聘标签页被切到后台、窗口最小化、系统息屏/锁屏或被全屏窗口遮挡',
         sentStatus: '已暂停后续操作，未发起新的发送',
-        nextStep: '切回该 BOSS 标签页保持前台可见后，可点击「恢复」继续'
+        nextStep: '切回该 BOSS 标签页保持可见后可点击「恢复」；若需同时处理其他事，请将 BOSS 与侧边栏单独拖出一个不最小化的独立窗口'
       });
     }
   }
@@ -1224,15 +1228,35 @@ export class AutoExecutor {
     }
   }
 
+  _acquireWakeLockSafely() {
+    try {
+      const res = this.adapter?.acquireScreenWakeLock?.();
+      if (res && typeof res.catch === 'function') res.catch(() => {});
+    } catch {
+      // 防息屏失败绝不影响主流程
+    }
+  }
+
+  _releaseWakeLockSafely() {
+    try {
+      const res = this.adapter?.releaseScreenWakeLock?.();
+      if (res && typeof res.catch === 'function') res.catch(() => {});
+    } catch {
+      // 忽略防息屏锁释放异常
+    }
+  }
+
   _launchLoop() {
     this.abortController = new AbortController();
     this.status = EXEC_STATUS.RUNNING;
     this._startHeartbeat();
+    this._acquireWakeLockSafely();
     this._syncBadges();
     this._emitUpdate();
 
     this.loopPromise = this._runLoop(this.abortController.signal).finally(() => {
       this._stopHeartbeat();
+      this._releaseWakeLockSafely();
     });
   }
 
@@ -2153,6 +2177,7 @@ export class AutoExecutor {
 
   async _finishCompleted(reason) {
     this._stopHeartbeat();
+    this._releaseWakeLockSafely();
     const activeSessionId = this.sessionId;
     this.status = EXEC_STATUS.COMPLETED;
     this.cooldown = this._createEmptyCooldown();
@@ -2227,6 +2252,7 @@ export class AutoExecutor {
   destroy() {
     this.destroyed = true;
     this._stopHeartbeat();
+    this._releaseWakeLockSafely();
     this.abortController?.abort();
     this.badgeOverlay?.destroy();
   }

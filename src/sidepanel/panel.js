@@ -27,6 +27,7 @@ import {
 import {
   clamp,
   cleanText,
+  createScreenWakeLockController,
   debounce,
   downloadJsonFile,
   escapeHtml,
@@ -275,11 +276,16 @@ const els = {
 };
 
 const showToast = createToastController(els.toastContainer, { durationMs: 3000 });
+// 扩展侧边栏独立上下文防息屏锁（不受目标网站 Permissions-Policy 限制，运行活跃时生效、暂停/停止即释放）
+const screenWakeLock = createScreenWakeLockController();
 
 const state = {
   activeTab: 'exec',
   activeTabId: null,
   lifecyclePort: null,
+  lifecycleReconnectTimer: null,
+  lifecycleKeepaliveTimer: null,
+  lifecycleUnloading: false,
   themePref: 'light',
   profile: { ...DEFAULT_PROFILE },
   rules: {
@@ -388,6 +394,29 @@ function renderVersion() {
 
 // ================== 侧边栏生命周期保活连接 ==================
 
+const LIFECYCLE_KEEPALIVE_MS = 25000;
+const LIFECYCLE_RECONNECT_DELAY_MS = 500;
+const LIFECYCLE_READY_WAIT_MS = 80;
+const LIFECYCLE_VERIFY_COMMANDS = new Set([
+  MSG.CMD_START_EXEC,
+  MSG.CMD_RESUME_EXEC
+]);
+
+function waitMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function clearLifecycleTimers() {
+  if (state.lifecycleReconnectTimer !== null) {
+    clearTimeout(state.lifecycleReconnectTimer);
+    state.lifecycleReconnectTimer = null;
+  }
+  if (state.lifecycleKeepaliveTimer !== null) {
+    clearInterval(state.lifecycleKeepaliveTimer);
+    state.lifecycleKeepaliveTimer = null;
+  }
+}
+
 async function queryCurrentActiveTabId() {
   try {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -398,12 +427,56 @@ async function queryCurrentActiveTabId() {
   }
 }
 
-function reportActiveTabToLifecyclePort(tabId) {
-  if (!state.lifecyclePort || typeof tabId !== 'number') return;
+function postLifecyclePing(tabId = state.activeTabId) {
+  const port = state.lifecyclePort;
+  if (!port) return false;
   try {
-    state.lifecyclePort.postMessage({ tabId });
+    const payload = typeof tabId === 'number' ? { type: 'PING', tabId } : { type: 'PING' };
+    port.postMessage(payload);
+    return true;
   } catch {
-    // 端口已断开时忽略
+    if (state.lifecyclePort === port) {
+      state.lifecyclePort = null;
+    }
+    return false;
+  }
+}
+
+function scheduleLifecycleReconnect(delayMs = LIFECYCLE_RECONNECT_DELAY_MS) {
+  if (state.lifecycleUnloading || document.visibilityState === 'hidden' || state.lifecyclePort) {
+    return;
+  }
+  if (state.lifecycleReconnectTimer !== null) return;
+  state.lifecycleReconnectTimer = setTimeout(() => {
+    state.lifecycleReconnectTimer = null;
+    if (!state.lifecycleUnloading && document.visibilityState !== 'hidden' && !state.lifecyclePort) {
+      connectLifecyclePort();
+    }
+  }, delayMs);
+}
+
+function startLifecycleKeepalive() {
+  if (state.lifecycleKeepaliveTimer !== null) return;
+  state.lifecycleKeepaliveTimer = setInterval(() => {
+    if (state.lifecycleUnloading || document.visibilityState === 'hidden') return;
+    if (!state.lifecyclePort) {
+      connectLifecyclePort();
+      return;
+    }
+    if (!postLifecyclePing(state.activeTabId)) {
+      connectLifecyclePort({ forceReconnect: true });
+    }
+  }, LIFECYCLE_KEEPALIVE_MS);
+}
+
+function reportActiveTabToLifecyclePort(tabId) {
+  if (state.lifecycleUnloading) return;
+  if (!state.lifecyclePort && document.visibilityState !== 'hidden') {
+    connectLifecyclePort();
+  }
+  if (!state.lifecyclePort || typeof tabId !== 'number') return;
+  if (!postLifecyclePing(tabId) && document.visibilityState !== 'hidden') {
+    connectLifecyclePort({ forceReconnect: true });
   }
 }
 
@@ -421,7 +494,31 @@ function handleConfigUpdatedEvent(payload) {
   }
 }
 
-function connectLifecyclePort() {
+function connectLifecyclePort({ forceReconnect = false } = {}) {
+  if (state.lifecycleUnloading) return false;
+
+  if (state.lifecyclePort && !forceReconnect) {
+    if (postLifecyclePing(state.activeTabId)) {
+      startLifecycleKeepalive();
+      return true;
+    }
+  }
+
+  if (state.lifecyclePort) {
+    const oldPort = state.lifecyclePort;
+    state.lifecyclePort = null;
+    try {
+      oldPort.disconnect();
+    } catch {
+      // 忽略断开旧端口异常
+    }
+  }
+
+  if (state.lifecycleReconnectTimer !== null) {
+    clearTimeout(state.lifecycleReconnectTimer);
+    state.lifecycleReconnectTimer = null;
+  }
+
   try {
     const port = chrome.runtime.connect({ name: PORT_NAMES.SIDEPANEL_LIFECYCLE });
     state.lifecyclePort = port;
@@ -435,22 +532,51 @@ function connectLifecyclePort() {
     });
 
     port.onDisconnect.addListener(() => {
+      if (state.lifecyclePort !== port) return;
       state.lifecyclePort = null;
-      if (document.visibilityState !== 'hidden') {
-        setTimeout(() => {
-          if (!state.lifecyclePort) {
-            connectLifecyclePort();
-          }
-        }, 800);
+      if (!state.lifecycleUnloading && document.visibilityState !== 'hidden') {
+        scheduleLifecycleReconnect(LIFECYCLE_RECONNECT_DELAY_MS);
       }
     });
 
-    if (typeof state.activeTabId === 'number') {
-      reportActiveTabToLifecyclePort(state.activeTabId);
-    }
+    postLifecyclePing(state.activeTabId);
+    startLifecycleKeepalive();
+    return true;
   } catch {
     state.lifecyclePort = null;
+    return false;
   }
+}
+
+/**
+ * 确保侧边栏生命周期长连接已连通并被后台 Service Worker 登记：
+ * - 修复切后台/休眠导致 MV3 Service Worker 休眠断连后，返回前台点击「恢复/开始」误报 sidepanel_closed 的问题
+ * - 若端口处于半开僵尸态（后台 sidePanelPorts 为空），强制重建连接并握手确认
+ */
+async function ensureLifecyclePortReady(tabId = state.activeTabId) {
+  if (state.lifecycleUnloading) return false;
+
+  if (!state.lifecyclePort || !postLifecyclePing(tabId)) {
+    connectLifecyclePort({ forceReconnect: true });
+    await waitMs(LIFECYCLE_READY_WAIT_MS);
+  }
+
+  const firstCheck = await sendToBackground(MSG.GET_SIDEPANEL_STATUS);
+  if (firstCheck.ok && firstCheck.data?.open === true) {
+    return true;
+  }
+
+  // 后台仍认为侧边栏未连接（常见于 SW 休眠刚唤醒或旧 Port 僵尸态）：强制重连并二次握手确认
+  connectLifecyclePort({ forceReconnect: true });
+  await waitMs(LIFECYCLE_READY_WAIT_MS);
+  const secondCheck = await sendToBackground(MSG.GET_SIDEPANEL_STATUS);
+  if (secondCheck.ok && secondCheck.data?.open === true) {
+    return true;
+  }
+
+  await waitMs(120);
+  const finalCheck = await sendToBackground(MSG.GET_SIDEPANEL_STATUS);
+  return Boolean(finalCheck.ok && finalCheck.data?.open === true);
 }
 
 // ================== 顶部状态条、阻断告警、引导卡片渲染 ==================
@@ -597,6 +723,15 @@ function syncFilterCounterHighlight(filterVal) {
   }
 }
 
+function syncExecutionWakeLock() {
+  const isActive = ACTIVE_STATUSES.has(state.pageSnapshot.status);
+  if (isActive && !state.lifecycleUnloading && document.visibilityState !== 'hidden') {
+    screenWakeLock.acquire().catch(() => {});
+  } else {
+    screenWakeLock.release().catch(() => {});
+  }
+}
+
 function renderExecControls() {
   const snap = state.pageSnapshot;
   const status = snap.status || EXEC_STATUS.IDLE;
@@ -605,6 +740,8 @@ function renderExecControls() {
   const isPaused = status === EXEC_STATUS.PAUSED || status === EXEC_STATUS.BLOCKED;
   const onboardingReady = isOnboardingConfirmed();
   const masterOn = Boolean(state.execConfig.masterEnabled) && onboardingReady;
+
+  syncExecutionWakeLock();
 
   els.toggleMasterSwitch.checked = masterOn;
   if (!onboardingReady) {
@@ -1788,7 +1925,11 @@ async function refreshBackgroundState() {
 async function refreshActiveTabStatus() {
   const tabId = await queryCurrentActiveTabId();
   state.activeTabId = tabId;
-  reportActiveTabToLifecyclePort(tabId);
+  if (!state.lifecyclePort && !state.lifecycleUnloading && document.visibilityState !== 'hidden') {
+    await ensureLifecyclePortReady(tabId);
+  } else {
+    reportActiveTabToLifecyclePort(tabId);
+  }
 
   if (typeof tabId !== 'number') {
     state.pageSnapshot.page = {
@@ -1835,7 +1976,11 @@ async function refreshActiveTabStatus() {
 async function sendCommandToActiveTab(type, payload = {}) {
   const tabId = await queryCurrentActiveTabId();
   state.activeTabId = tabId;
-  reportActiveTabToLifecyclePort(tabId);
+  if (LIFECYCLE_VERIFY_COMMANDS.has(type) || !state.lifecyclePort) {
+    await ensureLifecyclePortReady(tabId);
+  } else {
+    reportActiveTabToLifecyclePort(tabId);
+  }
   if (typeof tabId !== 'number') {
     return { ok: false, error: '未检测到当前活动标签页' };
   }
@@ -2447,6 +2592,36 @@ function bindEvents() {
       }
     });
   }
+
+  // 切回前台或重新获得焦点时：若隐藏期间 Service Worker 休眠断开了长连接，立刻自愈重连并同步页面状态
+  document.addEventListener('visibilitychange', () => {
+    syncExecutionWakeLock();
+    if (document.visibilityState === 'visible' && !state.lifecycleUnloading) {
+      ensureLifecyclePortReady(state.activeTabId)
+        .then(() => refreshActiveTabStatus())
+        .catch(() => {});
+    }
+  });
+  window.addEventListener('focus', () => {
+    if (!state.lifecycleUnloading && !state.lifecyclePort && document.visibilityState !== 'hidden') {
+      ensureLifecyclePortReady(state.activeTabId).catch(() => {});
+    }
+  });
+  // 侧边栏真正关闭卸载时：立刻停止定时器和重连、释放防息屏锁并主动断开端口，保障后台零延迟停机
+  window.addEventListener('pagehide', () => {
+    state.lifecycleUnloading = true;
+    clearLifecycleTimers();
+    screenWakeLock.release().catch(() => {});
+    const port = state.lifecyclePort;
+    state.lifecyclePort = null;
+    if (port) {
+      try {
+        port.disconnect();
+      } catch {
+        // 忽略关闭时断开异常
+      }
+    }
+  });
 }
 
 function attachUiErrorLogger() {

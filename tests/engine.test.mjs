@@ -7,6 +7,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   APP_VERSION,
@@ -36,6 +37,7 @@ import {
   resolveEffectiveTheme
 } from '../src/shared/ui-kit.js';
 import {
+  createScreenWakeLockController,
   downloadJsonFile,
   escapeHtml,
   formatCountdownSec,
@@ -4324,4 +4326,341 @@ test('65. 同会话重复 jobKey 去重 & required.position 无关完整标题 0
     preSkipLogs.some((l) => l.event === 'job_skipped' && l.jobKey === 'job:irrel_02'),
     '前置跳过应记录 job_skipped 日志'
   );
+});
+
+test('66. 岗位别名与别名受控变体召回（智能体研发/Agent Engineer/AI开发）与边界防误杀', () => {
+  const profile = {
+    targetPositions: ['ai算法工程师', 'ai应用工程师'],
+    targetCities: [],
+    skills: [],
+    experienceYears: null,
+    education: 'unlimited'
+  };
+  const rulesOn = {
+    enableBuiltinPositionAliases: true,
+    required: { position: true }
+  };
+
+  // A. 真实 12/28 漏杀案例与别名受控插词变体均应精准召回（90 分，satisfied: true）
+  const shouldMatchTitles = [
+    '智能体研发工程师（Agent Engineer）',
+    'ai开发工程师（大模型方向）',
+    'Senior Agent Engineer',
+    '智能体架构工程师',
+    'RAG高级开发工程师',
+    '大模型部署工程师',
+    'AI研发工程师'
+  ];
+  for (const title of shouldMatchTitles) {
+    const res = evaluateJob(
+      makeGoodJob({
+        title,
+        description: '负责大语言模型与智能体应用研发落地，熟悉 Python 与 RAG。'
+      }),
+      profile,
+      rulesOn,
+      {}
+    );
+    assert.equal(
+      res.dimensions.position.rawScore,
+      90,
+      `期望「${title}」岗位得分 90，实际 ${res.dimensions.position.rawScore}（${res.dimensions.position.reason}）`
+    );
+    assert.equal(res.dimensions.position.satisfied, true, `期望「${title}」满足岗位必需项`);
+    assert.equal(res.eligibleForAuto, true, `期望「${title}」可自动沟通`);
+  }
+
+  // B. 泛化/非研发/跨词边界负例必须严守 0 误杀红线
+  const mustRejectTitles = [
+    '机器人开发工程师',
+    'AI 技术工程师',
+    'AI数字化应用工程师',
+    'AI产品经理',
+    'ai应用专员',
+    'AI售前工程师',
+    'AI训练师',
+    '大模型销售',
+    'Reagent开发工程师',
+    'Drag研发工程师'
+  ];
+  for (const title of mustRejectTitles) {
+    const res = evaluateJob(
+      makeGoodJob({
+        title,
+        description: '负责日常沟通协调与客户服务支持工作，具备良好的表达能力。'
+      }),
+      profile,
+      rulesOn,
+      {}
+    );
+    assert.equal(
+      res.dimensions.position.rawScore,
+      0,
+      `红线负例「${title}」绝不能命中岗位词，实际 rawScore=${res.dimensions.position.rawScore}（${res.dimensions.position.reason}）`
+    );
+    assert.equal(res.dimensions.position.satisfied, false);
+    assert.equal(res.eligibleForAuto, false);
+  }
+
+  // C. 关闭内置岗位同义词展开时，别名与变体均不生效
+  const strictRes = evaluateJob(
+    makeGoodJob({
+      title: '智能体研发工程师（Agent Engineer）',
+      description: '负责智能体架构设计。'
+    }),
+    profile,
+    { enableBuiltinPositionAliases: false, required: { position: true } },
+    {}
+  );
+  assert.equal(strictRes.dimensions.position.rawScore, 0);
+  assert.equal(strictRes.dimensions.position.satisfied, false);
+  assert.equal(strictRes.eligibleForAuto, false);
+});
+
+test('67. 后台休眠断连后侧边栏端口重连握手与 resume() 恢复闭环 + panel.js 断线自愈契约校验', async () => {
+  const jobs = [
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/SP_REC_01.html', domJobId: 'SP_REC_01', company: '智算一' }),
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/SP_REC_02.html', domJobId: 'SP_REC_02', company: '智算二' })
+  ];
+
+  // A. 先运行到冷却期，模拟标签页切后台暂停
+  let hidOnce = false;
+  const harness = await createExecutorTestHarness({
+    batches: [jobs],
+    behavior: {
+      timings: { cooldownScale: 0.005 },
+      onSnapshot: (snap, ctrls) => {
+        if (!hidOnce && snap.status === EXEC_STATUS.COOLDOWN) {
+          hidOnce = true;
+          ctrls.setDocVisible(false);
+          ctrls.executor.handleVisibilityChange(false);
+        }
+      }
+    }
+  });
+  await harness.executor.start();
+  await harness.executor.waitForIdle();
+  assert.equal(harness.executor.getSnapshot().status, EXEC_STATUS.PAUSED);
+  assert.equal(harness.executor.getSnapshot().blocker?.kind, 'tab_hidden');
+  assert.equal(harness.getCounts().greetClickCount, 1);
+
+  // B. 模拟隐藏期间 MV3 Service Worker 休眠重启（内存 sidePanelPorts 丢失）
+  const activeStorage = harness.storage;
+  const freshController = createBackgroundController({
+    storage: activeStorage,
+    broadcastToBossTabs: async (type, payload) => {
+      if (type === MSG.EVT_SIDEPANEL_STATE) {
+        await harness.executor.handleSidePanelState(payload);
+      }
+    }
+  });
+  // 将 bridge 切到刚唤醒的新 Service Worker 实例（保留原持久化 storage）
+  harness.executor.bridge.getStateSnapshot = () =>
+    freshController.handleMessage(createMessage(MSG.GET_STATE_SNAPSHOT));
+  harness.executor.bridge.getRecords = () =>
+    freshController.handleMessage(createMessage(MSG.GET_RECORDS));
+  harness.executor.bridge.upsertRecord = (payload) =>
+    freshController.handleMessage(createMessage(MSG.UPSERT_RECORD, payload));
+  harness.executor.bridge.appendLog = (entry) =>
+    freshController.handleMessage(createMessage(MSG.APPEND_LOG, entry));
+  harness.executor.bridge.acquireSessionLock = (payload) =>
+    freshController.handleMessage(createMessage(MSG.ACQUIRE_SESSION_LOCK, payload));
+  harness.executor.bridge.heartbeatSession = (payload) =>
+    freshController.handleMessage(createMessage(MSG.HEARTBEAT_SESSION, payload));
+  harness.executor.bridge.releaseSessionLock = (payload) =>
+    freshController.handleMessage(createMessage(MSG.RELEASE_SESSION_LOCK, payload));
+
+  harness.setDocVisible(true);
+
+  // 未重连端口前：GET_SIDEPANEL_STATUS 返回 open: false，resume() 被 sidepanel_closed 拒绝
+  const beforeStatus = await freshController.handleMessage(createMessage(MSG.GET_SIDEPANEL_STATUS));
+  assert.equal(beforeStatus.data.open, false);
+  const rejectedResume = await harness.executor.resume();
+  assert.equal(rejectedResume.ok, false);
+  assert.equal(harness.executor.getSnapshot().blocker?.kind, 'sidepanel_closed');
+
+  // C. 侧边栏切回前台/发指令前重建长连接并发送 PING 报活 -> 后台确认 open: true -> resume() 顺利续跑
+  let msgHandler = null;
+  const reconnectedPort = {
+    onMessage: {
+      addListener: (fn) => {
+        msgHandler = fn;
+      }
+    },
+    onDisconnect: { addListener: () => {} },
+    postMessage: () => {}
+  };
+  freshController.registerSidePanelPort(reconnectedPort);
+  msgHandler?.({ type: 'PING', tabId: 9527 });
+
+  const afterStatus = await freshController.handleMessage(createMessage(MSG.GET_SIDEPANEL_STATUS));
+  assert.equal(afterStatus.ok, true);
+  assert.equal(afterStatus.data.open, true);
+  assert.deepEqual(afterStatus.data.activeTabIds, [9527]);
+
+  const okResume = await harness.executor.resume();
+  assert.equal(okResume.ok, true);
+  await harness.executor.waitForIdle();
+  assert.equal(harness.executor.getSnapshot().status, EXEC_STATUS.COMPLETED);
+  assert.equal(harness.getCounts().greetClickCount, 2);
+
+  // D. 源码防御契约校验：确保 panel.js 具备 visibilitychange 自愈、pagehide 断连、保活 PING 与指令前握手
+  const panelSrc = readFileSync(new URL('../src/sidepanel/panel.js', import.meta.url), 'utf8');
+  assert.match(panelSrc, /ensureLifecyclePortReady/, 'panel.js 必须包含 ensureLifecyclePortReady 握手自愈函数');
+  assert.match(panelSrc, /visibilitychange/, 'panel.js 必须监听 visibilitychange 在切回前台时重连');
+  assert.match(panelSrc, /pagehide/, 'panel.js 必须监听 pagehide 在侧边栏关闭时停止重连并主动断开');
+  assert.match(panelSrc, /GET_SIDEPANEL_STATUS/, 'panel.js 必须在握手确认阶段核验后台 GET_SIDEPANEL_STATUS');
+});
+
+test('68. Screen Wake Lock 防息屏控制器（含竞态释放防护）与执行器全生命周期闭环', async () => {
+  // A. createScreenWakeLockController 正常申请、防重复申请、系统 release 事件恢复与手动释放
+  let requestCalls = 0;
+  let releaseCalls = 0;
+  let lastListeners = {};
+  const makeMockSentinel = () => {
+    const listeners = {};
+    lastListeners = listeners;
+    const s = {
+      released: false,
+      addEventListener: (ev, fn) => {
+        listeners[ev] = fn;
+      },
+      release: async () => {
+        if (!s.released) {
+          s.released = true;
+          releaseCalls += 1;
+          listeners.release?.();
+        }
+      }
+    };
+    return s;
+  };
+  const mockDoc = { visibilityState: 'visible' };
+  const ctrl = createScreenWakeLockController({
+    nav: {
+      wakeLock: {
+        request: async (type) => {
+          assert.equal(type, 'screen');
+          requestCalls += 1;
+          return makeMockSentinel();
+        }
+      }
+    },
+    doc: mockDoc
+  });
+
+  assert.equal(ctrl.isSupported(), true);
+  assert.equal(ctrl.isHeld(), false);
+  assert.equal(await ctrl.acquire(), true);
+  assert.equal(ctrl.isHeld(), true);
+  assert.equal(requestCalls, 1);
+
+  // 已持有时重复 acquire 绝不重复调用 request
+  assert.equal(await ctrl.acquire(), true);
+  assert.equal(requestCalls, 1);
+
+  // 系统主动触发 release 事件后 isHeld 自动置 false，下次 acquire 可重新获取
+  lastListeners.release?.();
+  assert.equal(ctrl.isHeld(), false);
+  assert.equal(await ctrl.acquire(), true);
+  assert.equal(requestCalls, 2);
+
+  await ctrl.release();
+  assert.equal(ctrl.isHeld(), false);
+  assert.equal(releaseCalls, 1);
+
+  // B. 竞态防幽灵锁：request('screen') 尚未返回时就调用 release()，返回后必须立即释放
+  let resolvePending = null;
+  let raceReleased = false;
+  const raceCtrl = createScreenWakeLockController({
+    nav: {
+      wakeLock: {
+        request: () =>
+          new Promise((resolve) => {
+            resolvePending = () =>
+              resolve({
+                released: false,
+                addEventListener: () => {},
+                release: async () => {
+                  raceReleased = true;
+                }
+              });
+          })
+      }
+    },
+    doc: { visibilityState: 'visible' }
+  });
+  const pendingAcquire = raceCtrl.acquire();
+  await raceCtrl.release();
+  resolvePending();
+  assert.equal(await pendingAcquire, false);
+  assert.equal(raceReleased, true, '请求未返回前已 release 时，返回后的 sentinel 必须立即释放');
+  assert.equal(raceCtrl.isHeld(), false);
+
+  // C. 不支持或被 Permissions-Policy 拒绝时静默降级不抛异常
+  const unsupportedCtrl = createScreenWakeLockController({ nav: {}, doc: { visibilityState: 'visible' } });
+  assert.equal(unsupportedCtrl.isSupported(), false);
+  assert.equal(await unsupportedCtrl.acquire(), false);
+  const deniedCtrl = createScreenWakeLockController({
+    nav: {
+      wakeLock: {
+        request: async () => {
+          throw new Error('NotAllowedError');
+        }
+      }
+    },
+    doc: { visibilityState: 'visible' }
+  });
+  assert.equal(await deniedCtrl.acquire(), false);
+
+  // D. AutoExecutor 集成：启动申请 → 暂停释放 → 恢复再申请 → 正常完成必释放
+  let execWakeAcquire = 0;
+  let execWakeRelease = 0;
+  let pausedOnce = false;
+  const jobs = [
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/WL_01.html', domJobId: 'WL_01', company: '常亮一' }),
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/WL_02.html', domJobId: 'WL_02', company: '常亮二' })
+  ];
+  const harness = await createExecutorTestHarness({
+    batches: [jobs],
+    behavior: {
+      timings: { cooldownScale: 0.005 },
+      onSnapshot: (snap, ctrls) => {
+        if (!pausedOnce && snap.status === EXEC_STATUS.COOLDOWN) {
+          pausedOnce = true;
+          ctrls.executor.pause('测试暂停释放防息屏锁');
+        }
+      }
+    }
+  });
+  harness.executor.adapter.acquireScreenWakeLock = async () => {
+    execWakeAcquire += 1;
+    return true;
+  };
+  harness.executor.adapter.releaseScreenWakeLock = async () => {
+    execWakeRelease += 1;
+    return true;
+  };
+
+  await harness.executor.start();
+  await harness.executor.waitForIdle();
+  assert.equal(harness.executor.getSnapshot().status, EXEC_STATUS.PAUSED);
+  assert.equal(execWakeAcquire, 1, '启动自动执行时应申请防息屏锁');
+  assert.ok(execWakeRelease >= 1, '暂停自动执行时必须释放防息屏锁');
+
+  const relBeforeResume = execWakeRelease;
+  await harness.executor.resume();
+  await harness.executor.waitForIdle();
+  assert.equal(harness.executor.getSnapshot().status, EXEC_STATUS.COMPLETED);
+  assert.equal(execWakeAcquire, 2, '恢复自动执行时应再次申请防息屏锁');
+  assert.ok(execWakeRelease > relBeforeResume, '正常完成自动执行后必须释放防息屏锁');
+
+  // E. 源码契约校验：SidePanel 与 PageAdapter 均接入 createScreenWakeLockController
+  const panelSrc = readFileSync(new URL('../src/sidepanel/panel.js', import.meta.url), 'utf8');
+  const adapterSrc = readFileSync(new URL('../src/content/page-adapter.js', import.meta.url), 'utf8');
+  assert.match(panelSrc, /createScreenWakeLockController/);
+  assert.match(panelSrc, /syncExecutionWakeLock/);
+  assert.match(adapterSrc, /createScreenWakeLockController/);
+  assert.match(adapterSrc, /acquireScreenWakeLock/);
+  assert.match(adapterSrc, /releaseScreenWakeLock/);
 });

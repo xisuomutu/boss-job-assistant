@@ -440,3 +440,87 @@ export function debounce(fn, delayMs = 200) {
   };
   return debounced;
 }
+
+/**
+ * 轻量 Screen Wake Lock API 控制器（自动执行期间防止系统无操作息屏，结束后自动释放）
+ * - 零额外扩展权限，浏览器不支持或策略拒绝时静默降级，绝不中断主流程
+ * - 严格防竞态：若 request('screen') 尚未返回时就调用 release()，返回后立刻释放，绝不泄漏幽灵锁
+ */
+export function createScreenWakeLockController({
+  nav = typeof navigator !== 'undefined' ? navigator : null,
+  doc = typeof document !== 'undefined' ? document : null
+} = {}) {
+  let sentinel = null;
+  let wantActive = false;
+  let pendingPromise = null;
+
+  function isSupported() {
+    return Boolean(nav?.wakeLock && typeof nav.wakeLock.request === 'function');
+  }
+
+  function isHeld() {
+    return Boolean(sentinel && !sentinel.released);
+  }
+
+  async function acquire() {
+    wantActive = true;
+    if (!isSupported()) return false;
+    if (doc && doc.visibilityState === 'hidden') return false;
+    if (isHeld()) return true;
+    if (pendingPromise) {
+      return await pendingPromise;
+    }
+
+    pendingPromise = (async () => {
+      try {
+        const nextSentinel = await nav.wakeLock.request('screen');
+        if (!wantActive || (doc && doc.visibilityState === 'hidden')) {
+          try {
+            await nextSentinel?.release?.();
+          } catch {
+            // 忽略竞态释放异常
+          }
+          return false;
+        }
+        sentinel = nextSentinel;
+        sentinel?.addEventListener?.(
+          'release',
+          () => {
+            if (sentinel === nextSentinel) {
+              sentinel = null;
+            }
+          },
+          { once: true }
+        );
+        return true;
+      } catch {
+        return false;
+      } finally {
+        pendingPromise = null;
+      }
+    })();
+
+    return await pendingPromise;
+  }
+
+  async function release() {
+    wantActive = false;
+    const current = sentinel;
+    sentinel = null;
+    if (current && !current.released && typeof current.release === 'function') {
+      try {
+        await current.release();
+      } catch {
+        // 忽略释放异常
+      }
+    }
+    return true;
+  }
+
+  return {
+    acquire,
+    release,
+    isSupported,
+    isHeld
+  };
+}

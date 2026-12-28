@@ -554,10 +554,25 @@
           </section>
 
           <section class="guide-sec">
-            <h3>三、回复率、安全保护与排查日志</h3>
+            <h3>三、什么情况下会自动暂停？怎么避免？</h3>
+            <ul class="guide-list">
+              <li><strong>会自动暂停 / 停止的情况</strong>：
+                <br>• <strong>页面不可见或操作冲突</strong>：切换同窗口标签页、最小化浏览器、系统息屏/锁屏或窗口被全屏遮挡、在 BOSS 页面内手动点击了元素、页面刷新/跳转、关闭侧边栏，或运行中修改了求职条件/规则；
+                <br>• <strong>风控与异常保护</strong>：出现验证码/登录失效/沟通上限/未知遮罩弹窗、右侧详情加载超时或防串岗校验不一致、命中「投递简历」等危险按钮、发送后超时未见回执（记「结果未知」永不重试），或连续解析失败达到阈值。
+              </li>
+              <li><strong>如何避免意外暂停</strong>：
+                <br>• <strong>边忙别的事边跑</strong>：将 BOSS 页面与侧边栏<strong>单独拖出一个浏览器窗口</strong>并保持当前标签页可见（<strong>不要最小化</strong>，也不要被全屏软件完全盖住），在另一个独立窗口干别的事；
+                <br>• <strong>不手点 BOSS 页面</strong>：运行中查看进度请在侧边栏操作；需要手动看职位请先点「暂停」，看完再点「恢复」；
+                <br>• <strong>保持侧边栏打开与防息屏</strong>：请勿关闭侧边栏或中途改配置；插件已在运行期间<strong>内置自动防息屏</strong>（暂停/结束后自动释放），若电脑有强制锁屏/屏保策略请适当调长并勿按 <code>Win+L</code> 锁屏；
+                <br>• <strong>弱网防误停</strong>：网络偏慢时可在「规则设置 → 高级执行参数」适当调大详情加载超时与空滚上限。
+              </li>
+            </ul>
+          </section>
+
+          <section class="guide-sec">
+            <h3>四、回复率统计与排查日志</h3>
             <ul class="guide-list">
               <li><strong>看回复率</strong>：日常访问 BOSS 聊天页自动只读识别 HR 回复，也可在 <strong>「沟通统计」</strong> 手动标记「已回复 / 约面试 / 不合适」。</li>
-              <li><strong>自动保护</strong>：切标签页、关侧边栏、遇验证码/沟通上限/危险投递按钮均会立即自动暂停，绝不盲发。</li>
               <li><strong>问题反馈</strong>：全程无需在 BOSS 页按 <code>F12</code>；切到 <strong>「运行日志」→ 点「导出 JSON」</strong>，文件会自动归档到 <code>下载/boss-job-assistant-logs/</code> 目录。</li>
             </ul>
           </section>
