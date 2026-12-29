@@ -3,7 +3,7 @@
  * 纯原生 ESM，零外部依赖，兼容浏览器扩展与 Node.js 单测环境
  */
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 
 /** 允许运行的 BOSS 直聘域名后缀 */
 export const ALLOWED_HOST_SUFFIXES = Object.freeze(['zhipin.com', 'boss.cn']);

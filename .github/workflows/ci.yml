@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: 校验 manifest、语法与单元测试
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate manifest.json and version consistency
+        run: |
+          node <<'EOF'
+          const fs = require('node:fs');
+          const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+          if (manifest.manifest_version !== 3) {
+            throw new Error('manifest_version must be 3');
+          }
+          if (!/^\d+\.\d+\.\d+$/.test(manifest.version || '')) {
+            throw new Error(`Invalid manifest.json version: ${manifest.version}`);
+          }
+          const constantsSrc = fs.readFileSync('src/shared/constants.js', 'utf8');
+          const m = constantsSrc.match(/export const APP_VERSION = '([^']+)';/);
+          if (!m || m[1] !== manifest.version) {
+            throw new Error(`APP_VERSION (${m && m[1]}) does not match manifest.json (${manifest.version})`);
+          }
+          console.log('Version check passed:', manifest.version);
+          EOF
+
+      - name: Syntax check all JS/MJS files
+        run: |
+          find src tests -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | while IFS= read -r -d '' file; do
+            node --check "$file"
+          done
+          echo "All JS/MJS syntax checks passed."
+
+      - name: Run unit tests
+        run: node --test tests/engine.test.mjs
