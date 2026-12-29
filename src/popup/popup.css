@@ -14,7 +14,38 @@ body {
   color: var(--text-primary);
 }
 
-body.is-modal-expanded {
+/* 首次使用独立窗口模式：仅展示免责声明与使用说明，不显示正式主界面 */
+html.bja-first-run-active,
+html.bja-first-run-active body {
+  width: 380px;
+  height: 540px;
+  min-height: 540px;
+  overflow: hidden;
+}
+
+:root.bja-first-run-active .pop-header,
+:root.bja-first-run-active .pop-main {
+  display: none !important;
+}
+
+:root.bja-first-run-active .pop-guide-backdrop.is-mandatory-guide {
+  padding: 8px;
+  background: var(--bg-canvas);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root.bja-first-run-active .pop-guide-backdrop.is-mandatory-guide .pop-guide-card {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+}
+
+body.is-modal-expanded:not(.bja-first-run-active) {
   min-height: 460px;
 }
 
@@ -26,21 +57,21 @@ body.is-modal-expanded {
   color: var(--text-primary);
 }
 
-/* ================= 顶部 Sticky Glass 工具栏（彻底去框化） ================= */
+/* ================= 顶部浮动大圆角工具栏（四角圆润，避免直边贴角） ================= */
 .pop-header {
   position: sticky;
-  top: 0;
+  top: 10px;
   z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 11px 14px;
-  background: var(--material-bar);
-  backdrop-filter: var(--blur-bar);
-  -webkit-backdrop-filter: var(--blur-bar);
-  box-shadow: var(--shadow-glass);
-  border-bottom: 1px solid var(--separator);
+  margin: 10px 12px 0;
+  padding: 10px 13px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--shadow-card);
 }
 
 .pop-brand {
@@ -162,12 +193,12 @@ body.is-modal-expanded {
   font-variant-numeric: tabular-nums;
 }
 
-/* ================= 主内容画布（舒展呼吸留白） ================= */
+/* ================= 主内容画布（与顶部圆角栏等宽对齐的呼吸留白） ================= */
 .pop-main {
-  padding: 12px 14px 14px;
+  padding: 10px 12px 12px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 10px;
 }
 
 /* ================= 实时运行态无硬框悬浮控台卡 ================= */
@@ -176,7 +207,7 @@ body.is-modal-expanded {
   flex-direction: column;
   gap: 9px;
   padding: 12px 14px;
-  border-radius: var(--radius-card-compact);
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border-card);
   background: var(--bg-surface);
   box-shadow: var(--shadow-card), inset 0 0 0 1px var(--accent-border);
@@ -307,7 +338,7 @@ body.is-modal-expanded {
 .metric-box {
   background: var(--bg-surface);
   border: 1px solid var(--border-card);
-  border-radius: var(--radius-card-compact);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   padding: 12px 14px;
   display: flex;
@@ -352,7 +383,7 @@ body.is-modal-expanded {
 .pop-toggle-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-card);
-  border-radius: var(--radius-card-compact);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   overflow: hidden;
   display: flex;
@@ -393,7 +424,7 @@ body.is-modal-expanded {
   padding: 8px 11px;
   font-size: 11.5px;
   line-height: 1.45;
-  border-radius: var(--radius-sm);
+  border-radius: 12px;
   border: none;
   background: var(--amber-soft);
   color: var(--amber);
@@ -408,7 +439,7 @@ body.is-modal-expanded {
   padding: 8px 11px;
   font-size: 11.5px;
   line-height: 1.45;
-  border-radius: var(--radius-sm);
+  border-radius: 12px;
   border: none;
   background: var(--bg-control-fill);
   color: var(--text-secondary);
@@ -545,7 +576,7 @@ body.is-modal-expanded {
   padding: 10px 12px;
   background: var(--bg-surface);
   border: 1px solid var(--border-card);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
 }
 

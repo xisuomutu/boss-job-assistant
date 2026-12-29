@@ -397,6 +397,8 @@ async function probeLiveTabStatus(session) {
 async function loadSnapshot({ skipProbe = false, clearFeedback = true } = {}) {
   const res = await sendToBackground(MSG.GET_STATE_SNAPSHOT);
   if (!res.ok) {
+    document.documentElement?.classList?.remove('bja-first-run-active');
+    document.body?.classList?.remove('bja-first-run-active');
     showFeedback(res.error || '加载后台状态失败', 'error');
     return;
   }

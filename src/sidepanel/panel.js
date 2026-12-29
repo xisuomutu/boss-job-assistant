@@ -37,7 +37,7 @@ import {
   parseKeywordList
 } from '../shared/utils.js';
 import {
-  applyTheme,
+  applyThemeWithTransition,
   createFirstRunGate,
   createTagInput,
   createToastController,
@@ -143,6 +143,11 @@ const ANOMALY_GROUP_STATUSES = new Set([
 ]);
 
 const els = {
+  app: document.getElementById('sp-app'),
+  headerActions: document.getElementById('sp-header-actions'),
+  tabsWrap: document.getElementById('sp-tabs-wrap'),
+  main: document.getElementById('sp-main'),
+
   // 顶部状态条
   brandDot: document.getElementById('brand-status-dot'),
   version: document.getElementById('sp-version'),
@@ -309,6 +314,9 @@ const state = {
   savingMaster: false,
   stoppingExec: false,
   emergencyStopping: false,
+  bgStateLoaded: false,
+  lastOnboardingPromptAt: 0,
+  onboardingAttentionTimer: null,
 
   // 页面与执行状态快照（来自 Content Script）
   pageSnapshot: {
@@ -350,6 +358,7 @@ const tagInputs = {
 };
 
 let firstRunGate = null;
+let helpTooltips = null;
 
 // ================== 主题同步与版本 ==================
 
@@ -360,22 +369,25 @@ function updateThemeButtonTooltip(resolved) {
   els.btnToggleTheme.setAttribute('aria-label', label);
 }
 
-function syncTheme(pref, { redrawChart = true } = {}) {
+function syncTheme(pref, { redrawChart = true, animate = false, triggerEl = null } = {}) {
   state.themePref = pref || 'light';
-  const resolved = applyTheme(state.themePref);
-  updateThemeButtonTooltip(resolved);
-  if (redrawChart) {
-    requestAnimationFrame(() => {
-      if (state.activeTab === 'records') {
+  const resolved = applyThemeWithTransition(state.themePref, {
+    triggerEl: triggerEl || els.btnToggleTheme,
+    animate,
+    onApplied: (effective) => {
+      updateThemeButtonTooltip(effective);
+      if (redrawChart && state.activeTab === 'records') {
         drawTrendChart(state.stats?.trend7Days || []);
       }
-    });
-  }
+    }
+  });
+  updateThemeButtonTooltip(resolved);
 }
 
 async function handleToggleTheme() {
+  if (!requireOnboardingConfirmed()) return;
   const next = getNextTheme(state.themePref);
-  syncTheme(next, { redrawChart: true });
+  syncTheme(next, { redrawChart: true, animate: true, triggerEl: els.btnToggleTheme });
   state.execConfig = { ...state.execConfig, uiTheme: next };
   const res = await sendToBackground(MSG.SAVE_EXEC_CONFIG, { uiTheme: next });
   if (!res.ok) {
@@ -482,7 +494,11 @@ function reportActiveTabToLifecyclePort(tabId) {
 
 function handleConfigUpdatedEvent(payload) {
   if (payload?.execConfig?.uiTheme) {
-    syncTheme(payload.execConfig.uiTheme);
+    state.execConfig = { ...state.execConfig, ...payload.execConfig };
+    syncTheme(payload.execConfig.uiTheme, { redrawChart: true, animate: true });
+    if (payload?.reason === 'ui_theme_changed') {
+      return;
+    }
   }
   if (payload?.onboarding) {
     state.onboarding = { ...state.onboarding, ...payload.onboarding };
@@ -705,6 +721,128 @@ function isOnboardingConfirmed() {
   return Boolean(state.execConfig?.riskAcknowledged && state.execConfig?.bossGreetingConfirmed);
 }
 
+function setElementInert(el, value) {
+  if (!el) return;
+  const locked = Boolean(value);
+  el.inert = locked;
+  if (locked) {
+    el.setAttribute('inert', '');
+  } else {
+    el.removeAttribute('inert');
+  }
+}
+
+function promptOnboardingRequired() {
+  if (!state.bgStateLoaded || isOnboardingConfirmed()) return;
+  if (firstRunGate && !firstRunGate.isPassed()) return;
+
+  if (els.onboardingCard) {
+    els.onboardingCard.hidden = false;
+    els.onboardingCard.classList.remove('is-attention');
+    void els.onboardingCard.offsetWidth;
+    els.onboardingCard.classList.add('is-attention');
+    if (state.onboardingAttentionTimer !== null) {
+      clearTimeout(state.onboardingAttentionTimer);
+    }
+    state.onboardingAttentionTimer = setTimeout(() => {
+      state.onboardingAttentionTimer = null;
+      els.onboardingCard?.classList.remove('is-attention');
+    }, 750);
+  }
+
+  const now = Date.now();
+  if (now - state.lastOnboardingPromptAt >= 1800) {
+    state.lastOnboardingPromptAt = now;
+    showToast('请先完成上方「首次使用必读」两项确认，再点击其他按钮或切换标签页', 'warn');
+  }
+}
+
+function requireOnboardingConfirmed({ silent = false } = {}) {
+  if (isOnboardingConfirmed()) return true;
+  if (!silent) {
+    promptOnboardingRequired();
+  }
+  return false;
+}
+
+/**
+ * 首次使用必读未完成时，锁定除 #onboarding-card 外的所有按钮、控件与标签页切换；
+ * 完成两项确认后立即全量解锁恢复正常交互。
+ */
+function syncOnboardingLockState() {
+  const locked = !isOnboardingConfirmed();
+
+  els.app?.classList.toggle('is-onboarding-locked', locked);
+  if (locked) {
+    helpTooltips?.hide?.();
+    if (els.startConfirmBox) els.startConfirmBox.hidden = true;
+    if (state.activeTab !== 'exec') {
+      switchTab('exec', { force: true });
+    }
+  } else if (state.onboardingAttentionTimer !== null) {
+    clearTimeout(state.onboardingAttentionTimer);
+    state.onboardingAttentionTimer = null;
+    els.onboardingCard?.classList.remove('is-attention');
+  }
+
+  const headerAndBannerBtns = [
+    els.btnRefreshAll,
+    els.btnToggleTheme,
+    els.btnOpenGuide,
+    els.btnOpenOptions,
+    els.btnDismissBlocker
+  ];
+  for (const btn of headerAndBannerBtns) {
+    if (btn) btn.disabled = locked;
+  }
+  setElementInert(els.blockerBanner, locked);
+
+  setElementInert(els.tabsNav, locked);
+  for (const btn of els.tabBtns) {
+    btn.disabled = locked;
+    if (locked) {
+      btn.setAttribute('aria-disabled', 'true');
+      btn.tabIndex = -1;
+    } else {
+      btn.removeAttribute('aria-disabled');
+      btn.tabIndex = btn.classList.contains('is-active') ? 0 : -1;
+    }
+  }
+
+  for (const panel of Object.values(els.tabPanels)) {
+    setElementInert(panel, locked);
+  }
+  if (els.main) {
+    for (const tipBtn of els.main.querySelectorAll('.help-tip')) {
+      tipBtn.disabled = locked;
+    }
+  }
+
+  if (els.filterJobStatus) els.filterJobStatus.disabled = locked;
+  for (const btn of els.filterCounterBtns) {
+    btn.disabled = locked;
+  }
+  if (els.btnCancelStart) els.btnCancelStart.disabled = locked;
+  if (els.btnConfirmStart) els.btnConfirmStart.disabled = locked;
+
+  const otherTabControls = [
+    els.btnSaveProfile,
+    els.btnRefreshRecords,
+    els.filterRecordStatus,
+    els.searchRecords,
+    els.btnExportLogs,
+    els.btnClearLogs,
+    els.btnRefreshLogs,
+    els.filterLogLevel,
+    els.searchLogs,
+    ...els.recordQuickPills,
+    ...els.logQuickPills
+  ];
+  for (const ctrl of otherTabControls) {
+    if (ctrl) ctrl.disabled = locked;
+  }
+}
+
 function renderOnboardingCard() {
   const confirmed = isOnboardingConfirmed();
   els.onboardingCard.hidden = confirmed;
@@ -713,6 +851,7 @@ function renderOnboardingCard() {
     els.chkGreetingAck.checked = Boolean(state.execConfig?.bossGreetingConfirmed);
     els.btnConfirmOnboarding.disabled = !(els.chkRiskAck.checked && els.chkGreetingAck.checked);
   }
+  syncOnboardingLockState();
 }
 
 // ================== Tab 1: 状态驱动控制区与 5 格筛选 ==================
@@ -744,8 +883,9 @@ function renderExecControls() {
   syncExecutionWakeLock();
 
   els.toggleMasterSwitch.checked = masterOn;
+  els.toggleMasterSwitch.disabled = !onboardingReady || state.savingMaster;
   if (!onboardingReady) {
-    els.masterSwitchHint.textContent = '请先完成上方「首次使用必读」两项确认再解锁总开关';
+    els.masterSwitchHint.textContent = '请先完成上方「首次使用必读」两项确认再解锁使用';
   } else if (!state.profile.confirmed) {
     els.masterSwitchHint.textContent = '请前往「求职条件」填写并确认生效后再开始执行';
   } else if (masterOn) {
@@ -760,18 +900,19 @@ function renderExecControls() {
   els.execIdleZone.hidden = isLiveZone;
   els.execLiveZone.hidden = !isLiveZone;
 
-  els.btnScanPage.disabled = isActive || status === EXEC_STATUS.SCANNING;
-  els.btnStartExec.disabled = isActive || !masterOn;
+  els.btnScanPage.disabled = !onboardingReady || isActive || status === EXEC_STATUS.SCANNING;
+  els.btnStartExec.disabled = !onboardingReady || isActive || !masterOn;
 
   if (isPaused) {
     els.btnPauseResume.textContent = '恢复';
-    els.btnPauseResume.disabled = !masterOn;
+    els.btnPauseResume.disabled = !onboardingReady || !masterOn;
   } else {
     els.btnPauseResume.textContent = '暂停';
-    els.btnPauseResume.disabled = !isActive;
+    els.btnPauseResume.disabled = !onboardingReady || !isActive;
   }
-  els.btnStopExec.disabled = state.stoppingExec || state.emergencyStopping || !(isActive || isPaused);
-  els.btnEmergencyStop.disabled = state.emergencyStopping;
+  els.btnStopExec.disabled =
+    !onboardingReady || state.stoppingExec || state.emergencyStopping || !(isActive || isPaused);
+  els.btnEmergencyStop.disabled = !onboardingReady || state.emergencyStopping;
 
   // 实时监控卡片状态与冷却倒计时（1 位小数）
   els.execLiveZone.classList.toggle('is-paused', status === EXEC_STATUS.PAUSED);
@@ -1180,6 +1321,7 @@ function showProfileFeedback(text, isOk = true) {
 
 async function handleSaveProfile(event) {
   event.preventDefault();
+  if (!requireOnboardingConfirmed()) return;
   showProfileFeedback('');
 
   // 提交前强制落盘尚未按回车的胶囊文本
@@ -1236,7 +1378,7 @@ async function handleSaveProfile(event) {
     );
     showToast('求职条件已保存并确认生效', 'ok');
   } finally {
-    els.btnSaveProfile.disabled = false;
+    els.btnSaveProfile.disabled = !isOnboardingConfirmed();
   }
 }
 
@@ -1635,6 +1777,7 @@ async function loadRecords() {
 }
 
 async function handleRecordStatusChange(selectEl) {
+  if (!requireOnboardingConfirmed()) return;
   const jobKey = selectEl.dataset.jobKey;
   const nextStatus = selectEl.value;
   if (!jobKey || !nextStatus) return;
@@ -1780,6 +1923,7 @@ async function loadLogs() {
 }
 
 async function handleCopyLogDetail(btn) {
+  if (!requireOnboardingConfirmed()) return;
   const idx = Number(btn.dataset.logIndex);
   const log = Number.isInteger(idx) ? state.renderedLogs[idx] : null;
   if (!log || log.detail === undefined || log.detail === null) return;
@@ -1795,6 +1939,7 @@ async function handleCopyLogDetail(btn) {
 }
 
 async function handleExportLogs() {
+  if (!requireOnboardingConfirmed()) return;
   const res = await sendToBackground(MSG.GET_LOGS, { level: 'all' });
   if (!res.ok) {
     showToast(res.error || '导出日志失败', 'error');
@@ -1823,6 +1968,7 @@ async function handleExportLogs() {
 }
 
 async function handleClearLogsOnly() {
+  if (!requireOnboardingConfirmed()) return;
   const res = await sendToBackground(MSG.CLEAR_LOGS);
   if (!res.ok) {
     showToast(res.error || '清空运行日志失败', 'error');
@@ -1892,10 +2038,13 @@ async function refreshStats() {
 async function refreshBackgroundState() {
   const res = await sendToBackground(MSG.GET_STATE_SNAPSHOT);
   if (!res.ok || !res.data) {
+    document.documentElement?.classList?.remove('bja-first-run-active');
+    document.body?.classList?.remove('bja-first-run-active');
     showToast(res.error || '无法连接扩展后台服务', 'error');
     return;
   }
   const d = res.data;
+  state.bgStateLoaded = true;
   state.profile = d.profile || { ...DEFAULT_PROFILE };
   state.rules = d.rules || state.rules;
   state.execConfig = d.execConfig || { ...DEFAULT_EXEC_CONFIG };
@@ -2014,7 +2163,8 @@ async function handleConfirmOnboarding() {
     renderOnboardingCard();
     renderTopHeader();
     renderExecControls();
-    showToast('已完成首次风险与默认招呼语确认，现可开启自动总开关', 'ok');
+    requestAnimationFrame(() => updateTabSlider());
+    showToast('已完成首次使用必读确认，全部按钮与标签页已解锁', 'ok');
   } finally {
     els.btnConfirmOnboarding.disabled = !(els.chkRiskAck.checked && els.chkGreetingAck.checked);
   }
@@ -2022,15 +2172,12 @@ async function handleConfirmOnboarding() {
 
 async function handleMasterSwitchToggle() {
   if (state.savingMaster) return;
-  const desired = els.toggleMasterSwitch.checked;
-  const prev = Boolean(state.execConfig.masterEnabled);
-
-  if (desired && !isOnboardingConfirmed()) {
+  if (!requireOnboardingConfirmed()) {
     els.toggleMasterSwitch.checked = false;
-    els.onboardingCard.hidden = false;
-    showToast('请先勾选并完成上方「风险告知与默认招呼语确认」', 'warn');
     return;
   }
+  const desired = els.toggleMasterSwitch.checked;
+  const prev = Boolean(state.execConfig.masterEnabled);
 
   state.savingMaster = true;
   els.toggleMasterSwitch.disabled = true;
@@ -2048,11 +2195,12 @@ async function handleMasterSwitchToggle() {
     showToast(desired ? '已开启自动打招呼总开关' : '已关闭自动打招呼总开关', 'ok');
   } finally {
     state.savingMaster = false;
-    els.toggleMasterSwitch.disabled = false;
+    els.toggleMasterSwitch.disabled = !isOnboardingConfirmed();
   }
 }
 
 async function handleScanPage() {
+  if (!requireOnboardingConfirmed()) return;
   clearManualBlocker();
   els.btnScanPage.disabled = true;
   try {
@@ -2098,6 +2246,7 @@ async function handleScanPage() {
 }
 
 async function executeStartNow() {
+  if (!requireOnboardingConfirmed()) return;
   els.startConfirmBox.hidden = true;
   clearManualBlocker();
   state.dismissedBlockerTs = null;
@@ -2165,8 +2314,9 @@ async function executeStartNow() {
 }
 
 function handleStartClick() {
-  if (!isOnboardingConfirmed() || !state.execConfig.masterEnabled) {
-    showToast('请先完成风险确认并开启自动总开关', 'warn');
+  if (!requireOnboardingConfirmed()) return;
+  if (!state.execConfig.masterEnabled) {
+    showToast('请先开启自动打招呼总开关', 'warn');
     return;
   }
   if (state.execConfig.confirmBeforeStart) {
@@ -2185,6 +2335,7 @@ function handleStartClick() {
 }
 
 async function handlePauseOrResume() {
+  if (!requireOnboardingConfirmed()) return;
   const status = state.pageSnapshot.status;
   const isPaused = status === EXEC_STATUS.PAUSED || status === EXEC_STATUS.BLOCKED;
   const cmd = isPaused ? MSG.CMD_RESUME_EXEC : MSG.CMD_PAUSE_EXEC;
@@ -2206,6 +2357,7 @@ async function handlePauseOrResume() {
 }
 
 async function handleStopExec() {
+  if (!requireOnboardingConfirmed()) return;
   if (state.stoppingExec) return;
   state.stoppingExec = true;
   els.btnStopExec.disabled = true;
@@ -2225,6 +2377,7 @@ async function handleStopExec() {
 }
 
 async function handleEmergencyStop() {
+  if (!requireOnboardingConfirmed()) return;
   if (state.emergencyStopping) return;
   state.emergencyStopping = true;
   els.btnEmergencyStop.disabled = true;
@@ -2267,6 +2420,7 @@ function toggleJobCardExpanded(summaryEl) {
 }
 
 async function handleJobCardAction(event) {
+  if (!requireOnboardingConfirmed()) return;
   const btn = event.target.closest('button[data-action]');
   if (btn) {
     const action = btn.dataset.action;
@@ -2339,15 +2493,17 @@ function updateTabSlider() {
   thumb.style.transform = `translateX(${Math.max(0, left)}px)`;
 }
 
-function switchTab(tabName) {
+function switchTab(tabName, { force = false } = {}) {
   if (!els.tabPanels[tabName]) return;
+  if (!force && !requireOnboardingConfirmed()) return;
   state.activeTab = tabName;
 
+  const locked = !isOnboardingConfirmed();
   for (const btn of els.tabBtns) {
     const active = btn.dataset.tab === tabName;
     btn.classList.toggle('is-active', active);
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    btn.tabIndex = active ? 0 : -1;
+    btn.tabIndex = !locked && active ? 0 : -1;
   }
   for (const [name, panel] of Object.entries(els.tabPanels)) {
     panel.classList.toggle('is-active', name === tabName);
@@ -2374,9 +2530,22 @@ const debouncedFilterLogs = debounce(() => {
 }, 150);
 
 function bindEvents() {
+  // 首次使用必读未完成时：在捕获阶段拦截所有锁定区点击并给出温和提醒
+  const handleLockedZoneClick = (event) => {
+    if (isOnboardingConfirmed()) return;
+    if (firstRunGate && !firstRunGate.isPassed()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    promptOnboardingRequired();
+  };
+  for (const zone of [els.headerActions, els.tabsWrap, els.main, els.blockerBanner]) {
+    zone?.addEventListener('click', handleLockedZoneClick, true);
+  }
+
   // 顶部操作与弹窗
   els.btnToggleTheme?.addEventListener('click', handleToggleTheme);
   els.btnOpenGuide?.addEventListener('click', () => {
+    if (!requireOnboardingConfirmed()) return;
     if (firstRunGate) {
       firstRunGate.openGuide();
     } else if (els.guideModal) {
@@ -2408,9 +2577,11 @@ function bindEvents() {
   });
 
   els.btnOpenOptions.addEventListener('click', () => {
+    if (!requireOnboardingConfirmed()) return;
     chrome.runtime?.openOptionsPage?.();
   });
   els.btnRefreshAll.addEventListener('click', async () => {
+    if (!requireOnboardingConfirmed()) return;
     await Promise.all([refreshBackgroundState(), refreshActiveTabStatus()]);
     if (state.activeTab === 'records') await loadRecords();
     if (state.activeTab === 'logs') await loadLogs();
@@ -2419,6 +2590,7 @@ function bindEvents() {
 
   // 阻断横幅手工收起（同步清空内容脚本内存中的 blocker，防止切页/重开后复活）
   els.btnDismissBlocker.addEventListener('click', () => {
+    if (!requireOnboardingConfirmed()) return;
     const hadManual = Boolean(state.manualBlocker);
     const pageBlocker = state.pageSnapshot.blocker;
     if (hadManual) {
@@ -2450,6 +2622,7 @@ function bindEvents() {
     btn.addEventListener('keydown', (event) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       event.preventDefault();
+      if (!requireOnboardingConfirmed()) return;
       const delta = event.key === 'ArrowRight' ? 1 : -1;
       const nextIdx = (i + delta + els.tabBtns.length) % els.tabBtns.length;
       const nextBtn = els.tabBtns[nextIdx];
@@ -2463,6 +2636,7 @@ function bindEvents() {
   els.btnScanPage.addEventListener('click', handleScanPage);
   els.btnStartExec.addEventListener('click', handleStartClick);
   els.btnCancelStart.addEventListener('click', () => {
+    if (!requireOnboardingConfirmed()) return;
     els.startConfirmBox.hidden = true;
   });
   els.btnConfirmStart.addEventListener('click', executeStartNow);
@@ -2472,6 +2646,7 @@ function bindEvents() {
 
   // 5 格快捷筛选计数器与下拉框双向联动
   els.filterCounters?.addEventListener('click', (event) => {
+    if (!requireOnboardingConfirmed()) return;
     const btn = event.target.closest('.fc-btn[data-filter]');
     if (!btn) return;
     const filterVal = btn.dataset.filter || 'all';
@@ -2481,6 +2656,7 @@ function bindEvents() {
   });
 
   els.filterJobStatus.addEventListener('change', () => {
+    if (!requireOnboardingConfirmed()) return;
     syncFilterCounterHighlight(els.filterJobStatus.value);
     renderJobResultsList(true);
   });
@@ -2491,6 +2667,7 @@ function bindEvents() {
       const summaryEl = event.target.closest('.job-summary[data-action="toggle-job"]');
       if (summaryEl) {
         event.preventDefault();
+        if (!requireOnboardingConfirmed()) return;
         toggleJobCardExpanded(summaryEl);
       }
     }
@@ -2514,18 +2691,27 @@ function bindEvents() {
   els.trendCanvas?.addEventListener('mouseleave', handleChartMouseLeave);
 
   els.btnRefreshRecords.addEventListener('click', async () => {
+    if (!requireOnboardingConfirmed()) return;
     await Promise.all([refreshStats(), loadRecords()]);
     showToast('台账与回复率统计已刷新', 'info');
   });
   for (const pill of els.recordQuickPills) {
     pill.addEventListener('click', () => {
+      if (!requireOnboardingConfirmed()) return;
       els.filterRecordStatus.value = pill.dataset.recFilter || 'all';
       loadRecords();
     });
   }
-  els.filterRecordStatus.addEventListener('change', loadRecords);
-  els.searchRecords.addEventListener('input', debouncedLoadRecords);
+  els.filterRecordStatus.addEventListener('change', () => {
+    if (!requireOnboardingConfirmed()) return;
+    loadRecords();
+  });
+  els.searchRecords.addEventListener('input', () => {
+    if (!requireOnboardingConfirmed()) return;
+    debouncedLoadRecords();
+  });
   els.recordsList.addEventListener('change', (event) => {
+    if (!requireOnboardingConfirmed()) return;
     const sel = event.target.closest('.record-status-select');
     if (sel) handleRecordStatusChange(sel);
   });
@@ -2533,13 +2719,23 @@ function bindEvents() {
   // Tab 4 运行日志（搜索 + 快捷筛选 + 复制诊断）
   for (const pill of els.logQuickPills) {
     pill.addEventListener('click', () => {
+      if (!requireOnboardingConfirmed()) return;
       els.filterLogLevel.value = pill.dataset.logFilter || 'all';
       renderLogsList();
     });
   }
-  els.filterLogLevel.addEventListener('change', renderLogsList);
-  els.searchLogs.addEventListener('input', debouncedFilterLogs);
-  els.btnRefreshLogs.addEventListener('click', loadLogs);
+  els.filterLogLevel.addEventListener('change', () => {
+    if (!requireOnboardingConfirmed()) return;
+    renderLogsList();
+  });
+  els.searchLogs.addEventListener('input', () => {
+    if (!requireOnboardingConfirmed()) return;
+    debouncedFilterLogs();
+  });
+  els.btnRefreshLogs.addEventListener('click', () => {
+    if (!requireOnboardingConfirmed()) return;
+    loadLogs();
+  });
   els.btnExportLogs.addEventListener('click', handleExportLogs);
   els.btnClearLogs.addEventListener('click', handleClearLogsOnly);
   els.logsList.addEventListener('click', (event) => {
@@ -2670,6 +2866,7 @@ function initSidePanelFirstRunGate() {
         if (res.data?.onboarding) {
           state.onboarding = res.data.onboarding;
         }
+        requestAnimationFrame(() => updateTabSlider());
         showToast('已完成免责声明与使用说明确认，欢迎正式使用', 'ok');
       }
       return res;
@@ -2691,7 +2888,7 @@ async function init() {
   updateThemeButtonTooltip(themeState.resolved);
 
   attachUiErrorLogger();
-  initHelpTooltips();
+  helpTooltips = initHelpTooltips();
   initProfileTagInputs();
   initSidePanelFirstRunGate();
   renderVersion();

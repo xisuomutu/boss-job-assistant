@@ -30,6 +30,7 @@ import {
   GUIDE_ENTRY_TIPS,
   THEME_STORAGE_KEY,
   applyTheme,
+  applyThemeWithTransition,
   createFirstRunGate,
   getNextTheme,
   isFirstRunGatePassed,
@@ -3278,11 +3279,12 @@ test('50. ui-kit.js 免责声明常量、幂等内嵌渲染与 createFirstRunGat
     // 仍保持仅 1 份内嵌免责声明（绝不重复挂载）
     assert.equal(guideBody.querySelectorAll('.guide-disclaimer-box').length, 1);
 
-    // 2. Step 1：未同意免责声明 -> 展示锁屏门禁、未勾选按钮禁用、Esc 拦截
+    // 2. Step 1：未同意免责声明 -> 展示独立首次视图、未勾选按钮禁用、Esc 拦截
     gate.sync({ disclaimerAccepted: false, guideViewed: false });
     const backdrop = mockBody.querySelector('.first-run-backdrop');
     assert.equal(backdrop.hidden, false);
     assert.equal(gate.isPassed(), false);
+    assert.equal(mockBody.classList.contains('bja-first-run-active'), true, 'Step 1 应启用独立首次视图隐藏正式主界面');
 
     const agreeCheckbox = backdrop.querySelector('input');
     const acceptBtn = backdrop.querySelectorAll('button')[0];
@@ -3304,6 +3306,7 @@ test('50. ui-kit.js 免责声明常量、幂等内嵌渲染与 createFirstRunGat
     assert.equal(guideModal.hidden, false);
     assert.equal(gate.isMandatoryGuideOpen(), true);
     assert.equal(guideModal.classList.contains('is-mandatory-guide'), true);
+    assert.equal(mockBody.classList.contains('bja-first-run-active'), true, 'Step 2 强制使用说明阶段仍应保持独立首次视图');
     assert.equal(triggerBtn.classList.contains('is-guide-spotlight'), true);
 
     // 4. 强制必读模式下：closeGuide / Esc / 遮罩点击 / × 关闭按钮全部被拦截
@@ -3313,14 +3316,21 @@ test('50. ui-kit.js 免责声明常量、幂等内嵌渲染与 createFirstRunGat
     assert.equal(guideModal.dispatch('click', { target: guideModal }, true).defaultPrevented, true);
     assert.equal(guideModal.dispatch('click', { target: closeBtn }, true).defaultPrevented, true);
 
-    // 5. 未滑到底部时：确认按钮提示先下滑，绝不提前调用 onCompleteGuide
+    // 5. 未滑到底部时：确认按钮处于禁用态且提示先下滑，点击绝不自动滚到底部也绝不提前解锁
     const confirmBar = guideFoot.querySelector('.first-run-guide-confirm-bar');
     const confirmBtn = confirmBar.querySelector('button');
+    assert.equal(confirmBtn.disabled, true, '未滑到底部前确认按钮必须禁用，防止误点或连点自动滚到底部');
     assert.ok(confirmBtn.textContent.includes('请先下滑'));
+    assert.equal(guideBody.scrollTop, 0, '刚进入使用说明必须停留在顶部');
+    confirmBtn.dispatch('click');
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(guideBody.scrollTop, 0, '未滑到底部时点击按钮绝不得自动滚到最下面');
+    assert.equal(completeCalls, 0);
 
-    // 滑到底部 -> 按钮切为「我已看完使用说明，开始正式使用」
+    // 滑到底部 -> 按钮解锁并切为「我已看完使用说明，开始正式使用」
     guideBody.scrollTop = 600;
     guideBody.dispatch('scroll');
+    assert.equal(confirmBtn.disabled, false);
     assert.equal(confirmBtn.textContent, '我已看完使用说明，开始正式使用');
 
     // 点击确认 -> 调 onCompleteGuide、解锁门禁、关闭弹窗并移除聚光高亮
@@ -3332,6 +3342,7 @@ test('50. ui-kit.js 免责声明常量、幂等内嵌渲染与 createFirstRunGat
     assert.equal(gate.isMandatoryGuideOpen(), false);
     assert.equal(guideModal.hidden, true);
     assert.equal(backdrop.hidden, true);
+    assert.equal(mockBody.classList.contains('bja-first-run-active'), false, '完成两步确认后必须退出独立首次视图并展现正式窗口');
     assert.equal(triggerBtn.classList.contains('is-guide-spotlight'), false);
 
     // 6. 解锁后再次打开使用说明：自由模式可随时关闭
@@ -4663,4 +4674,233 @@ test('68. Screen Wake Lock 防息屏控制器（含竞态释放防护）与执�
   assert.match(adapterSrc, /createScreenWakeLockController/);
   assert.match(adapterSrc, /acquireScreenWakeLock/);
   assert.match(adapterSrc, /releaseScreenWakeLock/);
+});
+
+test('69. SidePanel 首次使用必读未完成前全界面按钮与标签页锁定契约校验', () => {
+  const panelHtml = readFileSync(new URL('../src/sidepanel/panel.html', import.meta.url), 'utf8');
+  const panelCss = readFileSync(new URL('../src/sidepanel/panel.css', import.meta.url), 'utf8');
+  const panelJs = readFileSync(new URL('../src/sidepanel/panel.js', import.meta.url), 'utf8');
+
+  // 1. HTML 结构包含锁定目标容器与确认卡片
+  for (const id of [
+    'id="sp-app"',
+    'id="sp-header-actions"',
+    'id="sp-tabs-wrap"',
+    'id="sp-main"',
+    'id="onboarding-card"',
+    'id="btn-confirm-onboarding"'
+  ]) {
+    assert.ok(panelHtml.includes(id), `panel.html 缺少 ${id}`);
+  }
+
+  // 2. CSS 具备完整锁定态样式且严格零硬编码色值
+  assert.match(panelCss, /\.sp-app\.is-onboarding-locked\s+\.sp-header-actions/);
+  assert.match(panelCss, /\.sp-app\.is-onboarding-locked\s+\.sp-tabs/);
+  assert.match(panelCss, /\.sp-app\.is-onboarding-locked\s+\.tab-panel/);
+  assert.match(panelCss, /\.sp-app\.is-onboarding-locked\s+\.onboarding-card\.is-attention/);
+  assert.equal(
+    /#[0-9a-fA-F]{3,8}\b|rgba?\s*\(/.test(panelCss),
+    false,
+    'panel.css 不得引入任何硬编码色值'
+  );
+
+  // 3. JS 锁定状态机、inert/disabled 联动与捕获阶段拦截
+  assert.match(panelJs, /function syncOnboardingLockState\(/);
+  assert.match(panelJs, /els\.app\?\.classList\.toggle\('is-onboarding-locked',\s*locked\)/);
+  assert.match(panelJs, /setElementInert\(els\.tabsNav,\s*locked\)/);
+  assert.match(panelJs, /setElementInert\(panel,\s*locked\)/);
+  assert.match(panelJs, /btn\.setAttribute\('aria-disabled',\s*'true'\)/);
+  assert.match(panelJs, /handleLockedZoneClick/);
+  assert.match(panelJs, /if \(firstRunGate && !firstRunGate\.isPassed\(\)\) return;/);
+  assert.match(panelJs, /els\.toggleMasterSwitch\.disabled = !onboardingReady \|\| state\.savingMaster;/);
+  assert.match(panelJs, /els\.btnScanPage\.disabled = !onboardingReady \|\|/);
+  assert.match(panelJs, /els\.btnStartExec\.disabled = !onboardingReady \|\|/);
+  assert.match(panelJs, /els\.btnEmergencyStop\.disabled = !onboardingReady \|\|/);
+
+  // 4. 所有核心交互入口均包含 requireOnboardingConfirmed() 防御拦截
+  const guardedFns = [
+    'handleToggleTheme',
+    'switchTab',
+    'handleMasterSwitchToggle',
+    'handleScanPage',
+    'executeStartNow',
+    'handleStartClick',
+    'handlePauseOrResume',
+    'handleStopExec',
+    'handleEmergencyStop',
+    'handleJobCardAction',
+    'handleSaveProfile',
+    'handleRecordStatusChange',
+    'handleCopyLogDetail',
+    'handleExportLogs',
+    'handleClearLogsOnly'
+  ];
+  for (const fnName of guardedFns) {
+    const fnPattern = new RegExp(`function ${fnName}\\([^)]*\\)\\s*\\{[\\s\\S]{0,220}requireOnboardingConfirmed\\(`);
+    assert.match(panelJs, fnPattern, `${fnName} 必须在入口调用 requireOnboardingConfirmed() 守卫`);
+  }
+
+  // 5. 解锁前不得在 finally 块里无条件重新启用开关或保存按钮
+  assert.doesNotMatch(panelJs, /els\.toggleMasterSwitch\.disabled = false;/);
+  assert.doesNotMatch(panelJs, /els\.btnSaveProfile\.disabled = false;/);
+});
+
+test('70. 首次使用独立视图模式（不嵌在正式窗口内）与 Popup 圆角升级契约校验', async () => {
+  const uiKitJs = readFileSync(new URL('../src/shared/ui-kit.js', import.meta.url), 'utf8');
+  const themeCss = readFileSync(new URL('../src/shared/theme.css', import.meta.url), 'utf8');
+  const popupCss = readFileSync(new URL('../src/popup/popup.css', import.meta.url), 'utf8');
+  const panelCss = readFileSync(new URL('../src/sidepanel/panel.css', import.meta.url), 'utf8');
+  const optionsCss = readFileSync(new URL('../src/options/options.css', import.meta.url), 'utf8');
+
+  // 1. ui-kit.js 管理 bja-first-run-active 独立态及防闪烁缓存
+  assert.match(uiKitJs, /FIRST_RUN_CACHE_KEY\s*=\s*'bja_first_run_passed'/);
+  assert.match(uiKitJs, /FIRST_RUN_ACTIVE_CLASS\s*=\s*'bja-first-run-active'/);
+  assert.match(uiKitJs, /setFirstRunActiveState\(/);
+
+  // 2. 三端在 bja-first-run-active 期间完全隐藏正式主界面，仅独立展示首次引导/使用说明
+  assert.match(popupCss, /:root\.bja-first-run-active\s+\.pop-header,\s*:root\.bja-first-run-active\s+\.pop-main\s*\{\s*display:\s*none\s*!important;/);
+  assert.match(panelCss, /:root\.bja-first-run-active\s+\.sp-header,[\s\S]*?:root\.bja-first-run-active\s+\.sp-main\s*\{\s*display:\s*none\s*!important;/);
+  assert.match(optionsCss, /:root\.bja-first-run-active\s+\.opt-shell,\s*:root\.bja-first-run-active\s+\.opt-float-bar\s*\{\s*display:\s*none\s*!important;/);
+
+  // 3. Popup 与 SidePanel 首次视图纯画布承载且保持 22px 大圆角卡片（无暗色模糊背板、无直角顶底）
+  assert.match(themeCss, /\.first-run-backdrop\.is-compact\s*\{[\s\S]*?padding:\s*8px;[\s\S]*?backdrop-filter:\s*none;/);
+  assert.match(themeCss, /\.first-run-backdrop\.is-compact\s+\.first-run-card\s*\{[\s\S]*?border-radius:\s*var\(--radius-xl\);/);
+  assert.match(popupCss, /html\.bja-first-run-active,\s*html\.bja-first-run-active\s+body\s*\{[\s\S]*?width:\s*380px;[\s\S]*?height:\s*540px;/);
+  assert.match(popupCss, /\.pop-header\s*\{[\s\S]*?border-radius:\s*var\(--radius-lg\);/);
+  assert.match(panelCss, /:root\.bja-first-run-active\s+\.first-run-card,[\s\S]*?border-radius:\s*var\(--radius-xl\);/);
+
+  // 4. Popup 卡片圆角升级为更圆润的 var(--radius-lg) 且三端专属 CSS 保持严格零硬编码色值
+  assert.match(popupCss, /\.metric-box\s*\{[\s\S]*?border-radius:\s*var\(--radius-lg\);/);
+  assert.match(popupCss, /\.pop-toggle-card\s*\{[\s\S]*?border-radius:\s*var\(--radius-lg\);/);
+  assert.match(popupCss, /\.pop-live-console\s*\{[\s\S]*?border-radius:\s*var\(--radius-lg\);/);
+  for (const [name, css] of [
+    ['popup.css', popupCss],
+    ['panel.css', panelCss],
+    ['options.css', optionsCss]
+  ]) {
+    const cssWithoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.equal(
+      /#[0-9a-fA-F]{3,8}\b|rgba?\s*\(/.test(cssWithoutComments),
+      false,
+      `${name} 不得引入任何硬编码色值`
+    );
+  }
+});
+
+test('71. 侧边栏深浅主题全视口切换动画（View Transitions）与底部粘性栏零延迟回归测试', async () => {
+  const origDoc = globalThis.document;
+  const origWin = globalThis.window;
+
+  const rootClasses = new Set();
+  const animateCalls = [];
+  let vtCalls = 0;
+  let resolveReady;
+  let resolveFinished;
+
+  const mockRoot = {
+    dataset: { theme: 'light', themePref: 'light' },
+    offsetHeight: 720,
+    classList: {
+      add: (...cls) => cls.forEach((c) => rootClasses.add(c)),
+      remove: (...cls) => cls.forEach((c) => rootClasses.delete(c)),
+      contains: (c) => rootClasses.has(c)
+    },
+    animate(keyframes, options) {
+      animateCalls.push({ keyframes, options });
+      return {};
+    }
+  };
+
+  globalThis.document = {
+    documentElement: mockRoot,
+    startViewTransition(cb) {
+      vtCalls += 1;
+      cb();
+      return {
+        ready: new Promise((r) => {
+          resolveReady = r;
+        }),
+        finished: new Promise((r) => {
+          resolveFinished = r;
+        })
+      };
+    }
+  };
+  globalThis.window = {
+    innerWidth: 400,
+    innerHeight: 800,
+    matchMedia: () => ({ matches: false })
+  };
+
+  try {
+    const appliedHistory = [];
+    const fakeTriggerBtn = {
+      getBoundingClientRect: () => ({ left: 300, top: 10, width: 28, height: 28 })
+    };
+
+    // 1. 触发浅 -> 深切换：立即冻结局部过渡类，启动全侧边栏径向扩散 View Transition
+    const resolved = applyThemeWithTransition('dark', {
+      triggerEl: fakeTriggerBtn,
+      animate: true,
+      onApplied: (eff) => appliedHistory.push(eff)
+    });
+    assert.equal(resolved, 'dark');
+    assert.equal(vtCalls, 1);
+    assert.equal(mockRoot.dataset.theme, 'dark');
+    assert.deepEqual(appliedHistory, ['dark']);
+    assert.equal(rootClasses.has('is-theme-switching'), true);
+    assert.equal(rootClasses.has('is-theme-transitioning'), true);
+
+    // 2. 动画进行中若收到同一目标主题的并发广播，不得重复打断启动第二次动画
+    const dupResolved = applyThemeWithTransition('dark', {
+      triggerEl: fakeTriggerBtn,
+      animate: true
+    });
+    assert.equal(dupResolved, 'dark');
+    assert.equal(vtCalls, 1);
+
+    // 3. ready 后触发覆盖全侧边栏的 clipPath 圆形扩散动画（伪元素 ::view-transition-new(root)）
+    resolveReady();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(animateCalls.length, 1);
+    assert.equal(animateCalls[0].options.pseudoElement, '::view-transition-new(root)');
+    assert.match(animateCalls[0].keyframes.clipPath[0], /^circle\(0px at 314px 24px\)$/);
+    const endMatch = animateCalls[0].keyframes.clipPath[1].match(/^circle\(([\d.]+)px at 314px 24px\)$/);
+    assert.ok(endMatch && Number(endMatch[1]) > 830, '扩散半径必须覆盖侧边栏最远一角');
+
+    // 4. finished 后自动释放过渡冻结类
+    resolveFinished();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(rootClasses.has('is-theme-switching'), false);
+    assert.equal(rootClasses.has('is-theme-transitioning'), false);
+
+    // 5. 减弱动态偏好降级：跳过 View Transition 但仍同步无延迟切换主题
+    globalThis.window.matchMedia = (q) => ({ matches: q.includes('prefers-reduced-motion') });
+    const fallbackResolved = applyThemeWithTransition('light', {
+      triggerEl: fakeTriggerBtn,
+      animate: true
+    });
+    assert.equal(fallbackResolved, 'light');
+    assert.equal(mockRoot.dataset.theme, 'light');
+    assert.equal(vtCalls, 1, 'prefers-reduced-motion 开启时不得触发动画');
+    assert.equal(rootClasses.has('is-theme-switching'), false);
+  } finally {
+    if (origDoc === undefined) delete globalThis.document;
+    else globalThis.document = origDoc;
+    if (origWin === undefined) delete globalThis.window;
+    else globalThis.window = origWin;
+  }
+
+  // 6. 源码契约：粘性保存栏移除 background 过渡滞后；theme.css 含冻结类与 View Transition 规则；panel.js 接入动画
+  const themeCss = readFileSync(new URL('../src/shared/theme.css', import.meta.url), 'utf8');
+  const panelCss = readFileSync(new URL('../src/sidepanel/panel.css', import.meta.url), 'utf8');
+  const panelJs = readFileSync(new URL('../src/sidepanel/panel.js', import.meta.url), 'utf8');
+
+  const stickyBlock = panelCss.match(/\.sticky-save-bar\s*\{[\s\S]*?\}/)?.[0] || '';
+  assert.ok(stickyBlock.length > 0, 'panel.css 必须包含 .sticky-save-bar 样式块');
+  assert.doesNotMatch(stickyBlock, /transition:[\s\S]*background/, '.sticky-save-bar 不得对 background 做延迟过渡');
+  assert.match(themeCss, /:root\.is-theme-switching\s*\*/);
+  assert.match(themeCss, /::view-transition-new\(root\)/);
+  assert.match(panelJs, /applyThemeWithTransition\(/);
+  assert.match(panelJs, /reason === 'ui_theme_changed'/);
 });

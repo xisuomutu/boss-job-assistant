@@ -16,6 +16,12 @@ body {
   color: var(--text-primary);
 }
 
+/* 首次使用独立视图：未通过免责声明与使用说明前隐藏正式设置页，仅展示干净独立引导 */
+:root.bja-first-run-active .opt-shell,
+:root.bja-first-run-active .opt-float-bar {
+  display: none !important;
+}
+
 .opt-svg {
   flex-shrink: 0;
   display: inline-block;

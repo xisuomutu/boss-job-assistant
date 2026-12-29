@@ -7,6 +7,8 @@ import { UI_THEMES } from './constants.js';
 import { clamp, parseKeywordList } from './utils.js';
 
 export const THEME_STORAGE_KEY = 'bja_ui_theme';
+export const FIRST_RUN_CACHE_KEY = 'bja_first_run_passed';
+export const FIRST_RUN_ACTIVE_CLASS = 'bja-first-run-active';
 
 function normalizeThemePref(pref) {
   return UI_THEMES.includes(pref) ? pref : 'light';
@@ -115,6 +117,136 @@ export function initTheme(onChange) {
   }
 
   return { pref: cachedPref, resolved: initialResolved, dispose };
+}
+
+let activeThemeTransitionSeq = 0;
+let pendingThemeTargetResolved = null;
+
+/**
+ * 同步切换主题并可选播放覆盖全视口的径向扩散动画（View Transitions API）
+ * - 切换瞬间通过 is-theme-switching 临时关闭局部元素过渡，消除粘性毛玻璃栏等区域的滞后感
+ * - 支持 prefers-reduced-motion 与旧版浏览器无动画安全降级（仍保证零局部延迟）
+ */
+export function applyThemeWithTransition(
+  pref = 'light',
+  { triggerEl = null, animate = true, durationMs = 420, onApplied = null } = {}
+) {
+  const normalized = normalizeThemePref(pref);
+  const nextResolved = resolveEffectiveTheme(normalized);
+  const root = typeof document !== 'undefined' ? document.documentElement : null;
+  const prevResolved = root?.dataset?.theme || null;
+
+  const performApply = () => {
+    const resolved = applyTheme(normalized);
+    if (typeof onApplied === 'function') {
+      onApplied(resolved, normalized);
+    }
+    return resolved;
+  };
+
+  // 若已有指向同一目标主题的动画正在执行，避免并发广播重复打断
+  if (pendingThemeTargetResolved && pendingThemeTargetResolved === nextResolved) {
+    return nextResolved;
+  }
+
+  let reducedMotion = false;
+  try {
+    reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    reducedMotion = false;
+  }
+
+  const shouldChange = prevResolved !== null && prevResolved !== nextResolved;
+  const canViewTransition =
+    Boolean(animate) &&
+    !reducedMotion &&
+    shouldChange &&
+    Boolean(root) &&
+    typeof document !== 'undefined' &&
+    typeof document.startViewTransition === 'function' &&
+    typeof root.animate === 'function';
+
+  if (!canViewTransition) {
+    if (root && shouldChange) {
+      root.classList?.add?.('is-theme-switching');
+      performApply();
+      void root.offsetHeight;
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          root.classList?.remove?.('is-theme-switching');
+        });
+      } else {
+        root.classList?.remove?.('is-theme-switching');
+      }
+    } else {
+      performApply();
+    }
+    return nextResolved;
+  }
+
+  const vw = Math.max(1, Number(window?.innerWidth) || 380);
+  const vh = Math.max(1, Number(window?.innerHeight) || 640);
+  let x = vw - 56;
+  let y = 24;
+  if (triggerEl && typeof triggerEl.getBoundingClientRect === 'function') {
+    const rect = triggerEl.getBoundingClientRect();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      x = rect.left + rect.width / 2;
+      y = rect.top + rect.height / 2;
+    }
+  }
+  const endRadius = Math.hypot(Math.max(x, vw - x), Math.max(y, vh - y)) + 4;
+
+  activeThemeTransitionSeq += 1;
+  const mySeq = activeThemeTransitionSeq;
+  pendingThemeTargetResolved = nextResolved;
+  root.classList?.add?.('is-theme-switching', 'is-theme-transitioning');
+
+  try {
+    const transition = document.startViewTransition(() => {
+      performApply();
+      void root.offsetHeight;
+    });
+
+    Promise.resolve(transition?.ready)
+      .then(() => {
+        if (mySeq !== activeThemeTransitionSeq) return;
+        root.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${endRadius}px at ${x}px ${y}px)`
+            ]
+          },
+          {
+            duration: Math.max(160, Number(durationMs) || 420),
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            pseudoElement: '::view-transition-new(root)'
+          }
+        );
+      })
+      .catch(() => {});
+
+    Promise.resolve(transition?.finished)
+      .catch(() => {})
+      .finally(() => {
+        if (mySeq === activeThemeTransitionSeq) {
+          pendingThemeTargetResolved = null;
+          root.classList?.remove?.('is-theme-switching', 'is-theme-transitioning');
+        }
+      });
+  } catch {
+    if (mySeq === activeThemeTransitionSeq) {
+      pendingThemeTargetResolved = null;
+      root.classList?.remove?.('is-theme-switching', 'is-theme-transitioning');
+    }
+    performApply();
+  }
+
+  return nextResolved;
 }
 
 /**
@@ -747,8 +879,41 @@ export function createFirstRunGate({
   };
   let mandatoryGuideOpen = false;
   let reachedGuideBottom = false;
+  let userScrolledGuide = false;
   let accepting = false;
   let completing = false;
+
+  function setFirstRunActiveState(active, { persist = false } = {}) {
+    const isActive = Boolean(active);
+    document.documentElement?.classList?.toggle?.(FIRST_RUN_ACTIVE_CLASS, isActive);
+    document.body?.classList?.toggle?.(FIRST_RUN_ACTIVE_CLASS, isActive);
+    if (persist) {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          if (isActive) {
+            localStorage.removeItem(FIRST_RUN_CACHE_KEY);
+          } else {
+            localStorage.setItem(FIRST_RUN_CACHE_KEY, '1');
+          }
+        }
+      } catch {
+        // 忽略受限环境
+      }
+    }
+  }
+
+  // 首次加载时按本地缓存预判是否处于首次强门禁阶段，避免异步读取存储前闪现正式主界面
+  let cachedPassed = false;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      cachedPassed = localStorage.getItem(FIRST_RUN_CACHE_KEY) === '1';
+    }
+  } catch {
+    cachedPassed = false;
+  }
+  if (!cachedPassed) {
+    setFirstRunActiveState(true);
+  }
 
   // 1. 构建强制门禁弹窗（Step 1 免责声明 / Step 2 待查看锁屏）
   const backdrop = document.createElement('div');
@@ -932,7 +1097,8 @@ export function createFirstRunGate({
     guideConfirmBtn = document.createElement('button');
     guideConfirmBtn.type = 'button';
     guideConfirmBtn.className = 'btn btn-secondary btn-block';
-    guideConfirmBtn.textContent = '请先下滑看完使用说明与免责声明（点此直达底部）';
+    guideConfirmBtn.disabled = true;
+    guideConfirmBtn.textContent = '请先下滑看完使用说明与免责声明';
 
     guideConfirmBar.appendChild(guideConfirmError);
     guideConfirmBar.appendChild(guideConfirmBtn);
@@ -967,13 +1133,14 @@ export function createFirstRunGate({
       guideConfirmBtn.textContent = '正在解锁...';
       return;
     }
-    guideConfirmBtn.disabled = false;
     if (reachedGuideBottom) {
+      guideConfirmBtn.disabled = false;
       guideConfirmBtn.className = 'btn btn-primary btn-block';
       guideConfirmBtn.textContent = '我已看完使用说明，开始正式使用';
     } else {
+      guideConfirmBtn.disabled = true;
       guideConfirmBtn.className = 'btn btn-secondary btn-block';
-      guideConfirmBtn.textContent = '请先下滑看完使用说明与免责声明（点此直达底部）';
+      guideConfirmBtn.textContent = '请先下滑看完使用说明与免责声明';
     }
   }
 
@@ -985,6 +1152,10 @@ export function createFirstRunGate({
       return;
     }
     const { scrollTop, clientHeight, scrollHeight } = guideBody;
+    if (clientHeight <= 0 || scrollHeight <= 0) {
+      updateGuideConfirmButtonUI();
+      return;
+    }
     if (
       scrollHeight <= clientHeight + 16 ||
       scrollTop + clientHeight >= scrollHeight - 24
@@ -1003,12 +1174,15 @@ export function createFirstRunGate({
     if (!guideModal) return;
     mandatoryGuideOpen = true;
     reachedGuideBottom = false;
+    userScrolledGuide = false;
     showGuideConfirmError('');
 
     if (guideBody && !guideBody.querySelector('.guide-disclaimer-box')) {
       renderEmbeddedDisclaimer(guideBody);
     }
 
+    acceptBtn.blur?.();
+    openGuideStepBtn.blur?.();
     backdrop.hidden = true;
     guideModal.classList.add('is-mandatory-guide');
     if (isCompact) guideModal.classList.add('is-compact');
@@ -1027,14 +1201,27 @@ export function createFirstRunGate({
     updateGuideConfirmButtonUI();
     checkGuideScrollReached();
     if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => checkGuideScrollReached());
+      requestAnimationFrame(() => {
+        if (!mandatoryGuideOpen) return;
+        if (guideBody && !userScrolledGuide) {
+          guideBody.scrollTop = 0;
+        }
+        checkGuideScrollReached();
+      });
     }
-    setTimeout(() => checkGuideScrollReached(), 90);
+    setTimeout(() => {
+      if (!mandatoryGuideOpen) return;
+      if (guideBody && !userScrolledGuide) {
+        guideBody.scrollTop = 0;
+      }
+      checkGuideScrollReached();
+    }, 90);
   }
 
   function exitMandatoryGuideMode({ closeModal = false } = {}) {
     mandatoryGuideOpen = false;
     reachedGuideBottom = false;
+    userScrolledGuide = false;
     showGuideConfirmError('');
     if (guideModal) {
       guideModal.classList.remove('is-mandatory-guide', 'is-compact');
@@ -1082,8 +1269,11 @@ export function createFirstRunGate({
       exitMandatoryGuideMode({ closeModal: wasMandatory });
       backdrop.hidden = true;
       setSpotlight(false);
+      setFirstRunActiveState(false, { persist: true });
       return;
     }
+
+    setFirstRunActiveState(true, { persist: true });
 
     if (!currentOnboarding.disclaimerAccepted) {
       exitMandatoryGuideMode({ closeModal: true });
@@ -1095,6 +1285,10 @@ export function createFirstRunGate({
 
     // disclaimerAccepted === true && guideViewed === false
     setSpotlight(true);
+    if (accepting) {
+      // 正在由 Step 1 点击回调过渡至强制使用说明，避免并发广播把弹窗短暂切回 Step 2 过渡页
+      return;
+    }
     if (mandatoryGuideOpen && guideModal && !guideModal.hidden) {
       backdrop.hidden = true;
       checkGuideScrollReached();
@@ -1175,17 +1369,7 @@ export function createFirstRunGate({
   };
 
   const onGuideConfirmClick = async () => {
-    if (!mandatoryGuideOpen || completing) return;
-    if (!reachedGuideBottom && guideBody) {
-      try {
-        guideBody.scrollTo({ top: guideBody.scrollHeight, behavior: 'smooth' });
-      } catch {
-        guideBody.scrollTop = guideBody.scrollHeight;
-      }
-      reachedGuideBottom = true;
-      updateGuideConfirmButtonUI();
-      return;
-    }
+    if (!mandatoryGuideOpen || completing || !reachedGuideBottom) return;
 
     completing = true;
     showGuideConfirmError('');
@@ -1204,6 +1388,7 @@ export function createFirstRunGate({
       exitMandatoryGuideMode({ closeModal: true });
       backdrop.hidden = true;
       setSpotlight(false);
+      setFirstRunActiveState(false, { persist: true });
     } catch (err) {
       showGuideConfirmError(err?.message || '解锁失败，请重试');
     } finally {
@@ -1213,7 +1398,11 @@ export function createFirstRunGate({
   };
 
   const onGuideBodyScroll = () => {
-    if (mandatoryGuideOpen && !reachedGuideBottom) {
+    if (!mandatoryGuideOpen) return;
+    if (guideBody && guideBody.scrollTop > 0) {
+      userScrolledGuide = true;
+    }
+    if (!reachedGuideBottom) {
       checkGuideScrollReached();
     }
   };
@@ -1267,6 +1456,7 @@ export function createFirstRunGate({
     window.removeEventListener('keydown', onWindowKeyDownCapture, true);
     setSpotlight(false);
     exitMandatoryGuideMode({ closeModal: false });
+    setFirstRunActiveState(false);
     backdrop.remove();
     if (guideBanner) guideBanner.remove();
     if (guideConfirmBar) guideConfirmBar.remove();

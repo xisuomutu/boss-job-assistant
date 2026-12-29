@@ -1802,23 +1802,39 @@ input[type="range"]:disabled {
   box-shadow: 0 0 0 3.5px var(--focus-ring) !important;
 }
 
-/* 320px~340px Popup 紧凑模式适配 */
+/* 首次使用强门禁独立视图：不嵌在正式主界面之上，纯画布承载 */
+:root.bja-first-run-active .first-run-backdrop,
+:root.bja-first-run-active .is-mandatory-guide {
+  background: var(--bg-canvas);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* 380×540 Popup 独立首次引导大圆角单卡视图（纯画布承载，四角 22px 圆润过渡，无暗色遮罩与双窗嵌套） */
 .first-run-backdrop.is-compact {
   padding: 8px;
+  background: var(--bg-canvas);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .first-run-backdrop.is-compact .first-run-card {
-  max-height: calc(100vh - 14px);
-  border-radius: var(--radius-lg);
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
 }
 
 .first-run-backdrop.is-compact .first-run-head {
-  padding: 12px 13px 10px;
+  padding: 14px 16px 12px;
   gap: 6px;
 }
 
 .first-run-backdrop.is-compact .first-run-title {
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .first-run-backdrop.is-compact .first-run-sub {
@@ -1830,31 +1846,31 @@ input[type="range"]:disabled {
 }
 
 .first-run-backdrop.is-compact .first-run-step {
-  padding: 2px 8px;
+  padding: 2px 9px;
 }
 
 .first-run-backdrop.is-compact .first-run-body {
-  padding: 10px 11px;
-  gap: 9px;
-  font-size: 11.5px;
+  padding: 12px 14px;
+  gap: 10px;
+  font-size: 12px;
 }
 
 .first-run-backdrop.is-compact .disclaimer-list {
-  padding: 2px 11px;
-  border-radius: var(--radius-sm);
+  padding: 2px 13px;
+  border-radius: var(--radius-md);
 }
 
 .first-run-backdrop.is-compact .disclaimer-item {
-  padding: 8px 0;
+  padding: 9px 0;
 }
 
 .first-run-backdrop.is-compact .first-run-step-pane > .disclaimer-item {
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
 }
 
 .first-run-backdrop.is-compact .disclaimer-item-title {
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .first-run-backdrop.is-compact .disclaimer-item-text,
@@ -1863,21 +1879,21 @@ input[type="range"]:disabled {
 }
 
 .first-run-backdrop.is-compact .guide-entry-callout {
-  padding: 10px 11px;
-  border-radius: var(--radius-sm);
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
 }
 
 .first-run-backdrop.is-compact .first-run-foot {
-  padding: 10px 12px;
-  gap: 8px;
+  padding: 12px 16px;
+  gap: 9px;
 }
 
 .first-run-backdrop.is-compact .first-run-check {
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .is-mandatory-guide.is-compact .guide-gate-banner {
-  padding: 8px 11px;
+  padding: 9px 14px;
   font-size: 11.5px;
 }
 
@@ -1888,12 +1904,12 @@ input[type="range"]:disabled {
 
 .is-mandatory-guide.is-compact .disclaimer-list,
 .pop-guide-body .disclaimer-list {
-  padding: 2px 10px;
-  border-radius: var(--radius-sm);
+  padding: 2px 12px;
+  border-radius: var(--radius-md);
 }
 
 .is-mandatory-guide.is-compact .disclaimer-item {
-  padding: 7px 0;
+  padding: 8px 0;
 }
 
 /* ================= 使用说明开头醒目关键提醒（Apple 红色高辨识度大圆角提醒卡） ================= */
@@ -1983,6 +1999,28 @@ input[type="range"]:disabled {
 .boss-salary-tip strong {
   color: var(--amber);
   font-weight: 600;
+}
+
+/* ================= 全视口主题切换动画（View Transitions 径向扩散 + 零局部延迟） ================= */
+:root.is-theme-switching,
+:root.is-theme-switching *,
+:root.is-theme-switching *::before,
+:root.is-theme-switching *::after {
+  transition: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
 }
 
 /* ================= 减弱动态偏好无障碍适配 ================= */

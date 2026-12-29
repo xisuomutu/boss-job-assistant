@@ -21,6 +21,34 @@ body {
   background: var(--bg-canvas);
 }
 
+/* 首次使用独立视图：未通过免责声明与使用说明前隐藏正式侧边栏主界面，避免嵌套感 */
+:root.bja-first-run-active .sp-header,
+:root.bja-first-run-active .blocker-banner,
+:root.bja-first-run-active .onboarding-card,
+:root.bja-first-run-active .sp-tabs-wrap,
+:root.bja-first-run-active .sp-main {
+  display: none !important;
+}
+
+:root.bja-first-run-active .first-run-backdrop,
+:root.bja-first-run-active .guide-modal-backdrop.is-mandatory-guide {
+  padding: 10px;
+  background: var(--bg-canvas);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root.bja-first-run-active .first-run-card,
+:root.bja-first-run-active .guide-modal-backdrop.is-mandatory-guide .guide-modal-card {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+}
+
 /* ================= 顶部 Sticky Glass 轻毛玻璃状态栏 ================= */
 .sp-header {
   flex-shrink: 0;
@@ -342,6 +370,68 @@ body {
 .onboarding-actions {
   display: flex;
   justify-content: flex-end;
+}
+
+/* ================= 首次使用必读未完成时的全界面锁定态 ================= */
+.sp-app.is-onboarding-locked .onboarding-card {
+  border-color: var(--accent-border);
+  transition:
+    border-color var(--dur-base) var(--ease-apple),
+    box-shadow var(--dur-base) var(--ease-apple);
+}
+
+.sp-app.is-onboarding-locked .onboarding-card.is-attention {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-card), 0 0 0 3.5px var(--focus-ring);
+}
+
+.sp-app.is-onboarding-locked .sp-header-actions {
+  cursor: not-allowed;
+}
+
+.sp-app.is-onboarding-locked .sp-header-actions .btn {
+  pointer-events: none;
+}
+
+.sp-app.is-onboarding-locked .blocker-banner {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.sp-app.is-onboarding-locked .blocker-banner .btn {
+  pointer-events: none;
+}
+
+.sp-app.is-onboarding-locked .sp-tabs-wrap {
+  cursor: not-allowed;
+}
+
+.sp-app.is-onboarding-locked .sp-tabs {
+  pointer-events: none;
+  user-select: none;
+}
+
+.sp-app.is-onboarding-locked .sp-tabs .segmented-thumb {
+  opacity: 0.55;
+}
+
+.sp-app.is-onboarding-locked .sp-main {
+  cursor: not-allowed;
+}
+
+.sp-app.is-onboarding-locked .tab-panel {
+  opacity: 0.58;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* 避免与 .tab-panel 的锁定透明度叠加过淡，保持按钮标签清晰可辨且明确不可点 */
+.sp-app.is-onboarding-locked .tab-panel .btn:disabled,
+.sp-app.is-onboarding-locked .tab-panel .select-sm:disabled,
+.sp-app.is-onboarding-locked .tab-panel .switch input:disabled + .switch-slider,
+.sp-app.is-onboarding-locked .tab-panel .fc-btn:disabled,
+.sp-app.is-onboarding-locked .tab-panel .help-tip:disabled {
+  opacity: 0.74;
 }
 
 /* ================= 4-Tab macOS 胶囊滑块 Segmented Control ================= */
@@ -1184,9 +1274,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  transition:
-    background var(--dur-base) var(--ease-apple),
-    border-color var(--dur-base) var(--ease-apple);
+  transition: border-top-color var(--dur-base) var(--ease-apple);
 }
 
 .sticky-save-bar.is-dirty {
@@ -1787,6 +1875,7 @@ body {
 
 /* ================= 减弱动态效果无障碍降级 ================= */
 @media (prefers-reduced-motion: reduce) {
+  .sp-app.is-onboarding-locked .onboarding-card,
   .sp-brand-dot,
   .sp-hairline-fill,
   .live-run-box,
