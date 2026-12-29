@@ -28,18 +28,59 @@ export function escapeRegex(str) {
 const ASCII_WORD_START_RE = /^[A-Za-z0-9_]/;
 const ASCII_WORD_END_RE = /[A-Za-z0-9_]$/;
 const ASCII_SYMBOL_END_RE = /[+#]$/;
+const CJK_CHAR_RE = /[\u4E00-\u9FFF\u3400-\u4DBF]/;
+const ASCII_TERM_CHAR_RE = /[A-Za-z0-9_+#]/;
+
+/**
+ * 构造兼容中英文交界处可选水平空格的正则片段：
+ * - 允许 `AI应用工程师` <-> `AI 应用工程师`、`Agent工程师` <-> `Agent 工程师`、`C++开发` <-> `C++ 开发` 双向兼容；
+ * - 仅允许同行水平空格 `[ \t\u00A0]*`，绝不跨换行拼接描述中的无关两行；
+ * - 英文词与英文词之间仍强制保留 `[ \t\u00A0]+`，不合并独立英文词，也不放松任意汉字间匹配。
+ */
+export function buildFlexibleBoundaryPattern(term) {
+  const normalized = String(term ?? '').trim().replace(/\s+/g, ' ');
+  if (!normalized) return '';
+
+  let out = '';
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized[i];
+    if (ch === ' ') {
+      const prev = i > 0 ? normalized[i - 1] : '';
+      const next = i + 1 < normalized.length ? normalized[i + 1] : '';
+      const isCjkAsciiGap =
+        (CJK_CHAR_RE.test(prev) && ASCII_TERM_CHAR_RE.test(next)) ||
+        (ASCII_TERM_CHAR_RE.test(prev) && CJK_CHAR_RE.test(next));
+      out += isCjkAsciiGap ? '[ \\t\\u00A0]*' : '[ \\t\\u00A0]+';
+      continue;
+    }
+
+    if (i > 0) {
+      const prev = normalized[i - 1];
+      if (prev !== ' ') {
+        const isCjkAsciiEdge =
+          (CJK_CHAR_RE.test(prev) && ASCII_TERM_CHAR_RE.test(ch)) ||
+          (ASCII_TERM_CHAR_RE.test(prev) && CJK_CHAR_RE.test(ch));
+        if (isCjkAsciiEdge) {
+          out += '[ \\t\\u00A0]*';
+        }
+      }
+    }
+    out += escapeRegex(ch);
+  }
+  return out;
+}
 
 /**
  * 带词边界保护的关键词匹配（大小写不敏感）
  * - 防止 `Java` 误中 `JavaScript`、`C` 误中 `C++/C#/CSS/React`、`Go` 误中 `MongoDB`、`JS` 误中 `Vue.js`
- * - 对纯中文及中英混合词（如 `熟悉Java开发`、`C/C++`、`AI算法工程师`）保持自然命中
+ * - 对纯中文及中英混合词（如 `熟悉Java开发`、`C/C++`、`AI算法工程师` / `AI 算法工程师`）保持自然命中
  */
 export function matchTermWithBoundary(text, term) {
   const haystack = String(text ?? '');
   const needle = String(term ?? '').trim();
   if (!haystack || !needle) return false;
 
-  const escaped = escapeRegex(needle);
+  const escaped = buildFlexibleBoundaryPattern(needle);
   const leftBoundary = ASCII_WORD_START_RE.test(needle) ? '(?<![A-Za-z0-9_.])' : '';
 
   let rightBoundary = '';

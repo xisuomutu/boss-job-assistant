@@ -19,7 +19,12 @@ import {
   normalizeCityName,
   resolveWorkModeCanonical
 } from '../shared/dictionaries.js';
-import { clamp, escapeRegex, matchTermWithBoundary, parseKeywordList } from '../shared/utils.js';
+import {
+  buildFlexibleBoundaryPattern,
+  clamp,
+  matchTermWithBoundary,
+  parseKeywordList
+} from '../shared/utils.js';
 import { checkDeduplication } from './deduplicator.js';
 import { normalizeJob } from './job-normalizer.js';
 
@@ -234,7 +239,7 @@ function matchControlledPositionVariant(title, target) {
   if (stem.length < 2) return false;
 
   const leftBoundary = /^[A-Za-z0-9_]/.test(stem) ? '(?<![A-Za-z0-9_.])' : '';
-  const escapedStem = escapeRegex(stem);
+  const escapedStem = buildFlexibleBoundaryPattern(stem);
   const sep = '[\\s\\-_/·]*';
   const regex = new RegExp(
     `${leftBoundary}${escapedStem}(?:${sep}${POSITION_INSERT_TOKENS}){1,2}${sep}工程师`,

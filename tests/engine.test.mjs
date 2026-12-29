@@ -4904,3 +4904,181 @@ test('71. 侧边栏深浅主题全视口切换动画（View Transitions）与底
   assert.match(panelJs, /applyThemeWithTransition\(/);
   assert.match(panelJs, /reason === 'ui_theme_changed'/);
 });
+
+test('72. 中英文空格双向兼容、Agent应用别名补全与跨换行/词边界防误杀（12/29 日志回归）', () => {
+  // 1. matchTermWithBoundary 双向兼容中英文交界处水平空格，且严守英文词边界与不跨换行
+  assert.equal(matchTermWithBoundary('AI 应用工程师', 'AI应用工程师'), true);
+  assert.equal(matchTermWithBoundary('AI应用工程师', 'AI 应用工程师'), true);
+  assert.equal(matchTermWithBoundary('AI 应用开发工程师', 'AI应用开发工程师'), true);
+  assert.equal(matchTermWithBoundary('AI 开发工程师', 'AI开发工程师'), true);
+  assert.equal(matchTermWithBoundary('AI Agent 工程师', 'AI Agent工程师'), true);
+  assert.equal(matchTermWithBoundary('Agent 工程师（CLI 方向）', 'Agent工程师'), true);
+  assert.equal(matchTermWithBoundary('C++ 开发工程师', 'C++开发'), true);
+
+  // 红线：不破坏英文词边界，不跨换行拼接两行文本
+  assert.equal(matchTermWithBoundary('OpenAI 应用工程师', 'AI应用工程师'), false);
+  assert.equal(matchTermWithBoundary('Reagent 工程师', 'Agent工程师'), false);
+  assert.equal(matchTermWithBoundary('熟悉 AI\n应用开发经验', 'AI应用开发'), false);
+  assert.equal(matchTermWithBoundary('JavaScript 开发', 'Java'), false);
+  assert.equal(matchTermWithBoundary('C++ 开发', 'C'), false);
+
+  // 2. 12/29 真实漏投样本全量回归（目标词：AI算法工程师, AI应用工程师）
+  const profile = {
+    ...DEFAULT_PROFILE,
+    targetPositions: ['AI算法工程师', 'AI应用工程师'],
+    confirmed: true
+  };
+  const rules = {
+    ...DEFAULT_RULES,
+    enableBuiltinPositionAliases: true,
+    required: { ...DEFAULT_RULES.required, position: true }
+  };
+
+  const makeSample = (id, title) => ({
+    url: `https://www.zhipin.com/job_detail/${id}.html`,
+    domJobId: id,
+    title,
+    company: '测试科技',
+    cityRaw: '北京',
+    experienceRaw: '1-3年',
+    educationRaw: '本科',
+    description: '负责大模型应用与智能体研发落地，熟悉 Python 与常见工程框架。'
+  });
+
+  // 手填词带空格应直接得 100 分（而非降级到 90 分）
+  const exactWithSpace1 = evaluateJob(makeSample('SP_01', 'AI 算法工程师'), profile, rules, {});
+  assert.equal(exactWithSpace1.dimensions.position.rawScore, 100);
+  assert.equal(exactWithSpace1.eligibleForAuto, true);
+
+  const exactWithSpace2 = evaluateJob(makeSample('SP_02', 'AI 应用工程师'), profile, rules, {});
+  assert.equal(exactWithSpace2.dimensions.position.rawScore, 100);
+  assert.equal(exactWithSpace2.eligibleForAuto, true);
+
+  // 12/29 其余 7 个漏投样本均应达标可发送
+  const recallTitles = [
+    'AI 应用开发工程师',
+    'AI 开发工程师',
+    'AI Agent 工程师',
+    'Agent 工程师（CLI 方向）',
+    'Agent应用工程师',
+    'Agent应用开发工程师（武汉）',
+    'AI Agent 应用开发工程师'
+  ];
+  for (let i = 0; i < recallTitles.length; i++) {
+    const res = evaluateJob(makeSample(`RC_${i}`, recallTitles[i]), profile, rules, {});
+    assert.equal(
+      res.eligibleForAuto,
+      true,
+      `预期应命中可发送：${recallTitles[i]}，实际 status=${res.status}, score=${res.totalScore}`
+    );
+  }
+
+  // 严格负样本：绝不放行泛词或无关岗位
+  const negativeTitles = [
+    '机器人应用开发工程师',
+    'AI产品经理',
+    'AI模型运维-北京',
+    'AI测试开发工程师',
+    'python后端开发工程师',
+    'Reagent开发工程师',
+    'Drag研发工程师'
+  ];
+  for (let i = 0; i < negativeTitles.length; i++) {
+    const res = evaluateJob(makeSample(`NEG_${i}`, negativeTitles[i]), profile, rules, {});
+    assert.equal(
+      res.eligibleForAuto,
+      false,
+      `负样本严禁误投：${negativeTitles[i]}，实际 status=${res.status}, score=${res.totalScore}`
+    );
+  }
+});
+
+test('73. 冷却中途暂停后立刻恢复必须继承剩余冷却保护窗口，超时恢复则不额外等待', async () => {
+  const jobs = [
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/CD_01.html', domJobId: 'CD_01', company: '冷却测试一' }),
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/CD_02.html', domJobId: 'CD_02', company: '冷却测试二' }),
+    makeGoodJob({ url: 'https://www.zhipin.com/job_detail/CD_03.html', domJobId: 'CD_03', company: '冷却测试三' })
+  ];
+
+  // A. 冷却刚进入即暂停并立刻恢复：两次发送间隔必须 >= 完整缩放冷却窗口（40s * 0.005 = 200ms）
+  let pausedOnFirstCooldown = false;
+  let resumedCooldownSeen = false;
+  const harness = await createExecutorTestHarness({
+    batches: [jobs.slice(0, 2)],
+    execConfig: {
+      minIntervalSec: 40,
+      maxIntervalSec: 40
+    },
+    behavior: {
+      timings: { cooldownScale: 0.005, countdownTickMs: 20 },
+      onSnapshot: (snap, ctrls) => {
+        if (!pausedOnFirstCooldown && snap.status === EXEC_STATUS.COOLDOWN) {
+          pausedOnFirstCooldown = true;
+          ctrls.executor.pause('模拟冷却开始 10ms 后误触暂停');
+        } else if (pausedOnFirstCooldown && snap.status === EXEC_STATUS.COOLDOWN && snap.cooldown?.remainingMs > 0) {
+          resumedCooldownSeen = true;
+        }
+      }
+    }
+  });
+
+  await harness.executor.start();
+  await harness.executor.waitForIdle();
+  assert.equal(harness.executor.getSnapshot().status, EXEC_STATUS.PAUSED);
+  assert.equal(harness.getCounts().greetClickCount, 1);
+  assert.ok(harness.executor.cooldownDeadlineAt > Date.now(), '暂停时必须保留尚未到期的冷却截止时间戳');
+
+  // 立即恢复：绝不能跳过剩余冷却直接发送第 2 个岗位
+  const resumeStart = Date.now();
+  const resumeRes = await harness.executor.resume();
+  assert.equal(resumeRes.ok, true);
+  await harness.executor.waitForIdle();
+
+  const logs = await harness.storage.getLogs();
+  const sentLogs = logs
+    .filter((l) => l.event === 'greet_sent')
+    .sort((a, b) => a.timestamp - b.timestamp);
+  assert.equal(sentLogs.length, 2);
+  const gapMs = sentLogs[1].timestamp - sentLogs[0].timestamp;
+  assert.equal(resumedCooldownSeen, true, '恢复后必须继续进入剩余冷却倒计时');
+  assert.ok(
+    gapMs >= 180,
+    `恢复后两次打招呼间隔不得小于剩余冷却保护窗口（实际 ${gapMs}ms，预期 >= 180ms；恢复后耗时 ${Date.now() - resumeStart}ms）`
+  );
+  assert.equal(harness.executor.cooldownDeadlineAt, 0, '任务完成后应清空待续冷却时间戳');
+
+  // B. 若暂停时长已经超过原冷却截止时间，恢复时应直接续跑而不额外等待
+  let pausedOnceB = false;
+  const harnessExpired = await createExecutorTestHarness({
+    batches: [[jobs[0], jobs[2]]],
+    execConfig: { minIntervalSec: 40, maxIntervalSec: 40 },
+    behavior: {
+      timings: { cooldownScale: 0.005, countdownTickMs: 20 },
+      onSnapshot: (snap, ctrls) => {
+        if (!pausedOnceB && snap.status === EXEC_STATUS.COOLDOWN) {
+          pausedOnceB = true;
+          ctrls.executor.pause('模拟长时暂停');
+        }
+      }
+    }
+  });
+  await harnessExpired.executor.start();
+  await harnessExpired.executor.waitForIdle();
+  // 人为将截止时间拨至过去，模拟用户已暂停超过冷却时长
+  harnessExpired.executor.cooldownDeadlineAt = Date.now() - 5000;
+  let extraCooldownOnResume = false;
+  const origEmit = harnessExpired.executor._emitUpdate.bind(harnessExpired.executor);
+  harnessExpired.executor._emitUpdate = () => {
+    if (
+      harnessExpired.executor.status === EXEC_STATUS.COOLDOWN &&
+      harnessExpired.executor.sessionSentCount === 1
+    ) {
+      extraCooldownOnResume = true;
+    }
+    origEmit();
+  };
+  await harnessExpired.executor.resume();
+  await harnessExpired.executor.waitForIdle();
+  assert.equal(extraCooldownOnResume, false, '暂停时长已超过冷却截止时间时，恢复不应重复等待');
+  assert.equal(harnessExpired.getCounts().greetClickCount, 2);
+});

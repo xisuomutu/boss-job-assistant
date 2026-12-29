@@ -174,6 +174,9 @@ export class AutoExecutor {
     this.blocker = null;
     this.currentJob = null;
     this.cooldown = this._createEmptyCooldown();
+    this.cooldownDeadlineAt = 0;
+    this.cooldownDisplayTotalMs = 0;
+    this.cooldownTotalSec = 0;
     this.scrollInfo = {
       emptyScrollCount: 0,
       maxEmptyScrolls: this._getEffectiveTimings().maxEmptyScrolls,
@@ -832,6 +835,7 @@ export class AutoExecutor {
     this.blocker = null;
     this.currentJob = null;
     this.cooldown = this._createEmptyCooldown();
+    this._clearPendingCooldownWindow();
     this.processedCardKeys.clear();
     this.sessionSentCount = 0;
     this.consecutiveParseFailures = 0;
@@ -969,6 +973,7 @@ export class AutoExecutor {
     this.status = EXEC_STATUS.STOPPED;
     this.blocker = null;
     this.cooldown = this._createEmptyCooldown();
+    this._clearPendingCooldownWindow();
     this.currentJob = null;
     this.badgeOverlay?.clearAll();
 
@@ -997,6 +1002,7 @@ export class AutoExecutor {
     const activeSessionId = this.sessionId;
     this.status = EXEC_STATUS.STOPPED;
     this.cooldown = this._createEmptyCooldown();
+    this._clearPendingCooldownWindow();
     this.currentJob = null;
     this.blocker = buildBlockerPayload({
       kind: 'emergency_stop',
@@ -1350,6 +1356,9 @@ export class AutoExecutor {
           );
           return;
         }
+
+        // 若上次在冷却窗口内暂停/中断后恢复，先补足剩余冷却倒计时再继续打招呼，防止短时连发
+        if (!(await this._resumePendingCooldownIfNeeded(signal))) return;
 
         const page = this.adapter.detectPage();
         if (page.pageType === PAGE_TYPES.JOB_DETAIL) {
@@ -1870,13 +1879,15 @@ export class AutoExecutor {
     const sentReason = confirmOutcome.confirmedByButtonChange
       ? `自动打招呼成功（按钮已切换为继续沟通；得分 ${evalRes.totalScore}，完整度 ${evalRes.completeness}%）`
       : `自动打招呼成功（得分 ${evalRes.totalScore}，完整度 ${evalRes.completeness}%）`;
+    const sentAt = this.nowFn();
     await this._upsertRecordLocal({
       ...recordBase,
       status: JOB_STATUS.SENT,
-      sentAt: this.nowFn(),
+      sentAt,
       reason: ''
     });
     this.sessionSentCount += 1;
+    this._armCooldownWindow(sentAt);
     this._updateEvaluatedStatus(jobKey, JOB_STATUS.SENT, []);
     await this._log({
       level: 'info',
@@ -2046,8 +2057,15 @@ export class AutoExecutor {
     return { ok: false, aborted: true };
   }
 
-  /** 执行 40.0~80.0s（1 位小数）随机冷却倒计时，每 100ms 刷新并推送 SidePanel */
-  async _runRandomCooldown(signal) {
+  /** 清空待续冷却截止时间戳（正常走完冷却、停止、急停或新会话启动时调用） */
+  _clearPendingCooldownWindow() {
+    this.cooldownDeadlineAt = 0;
+    this.cooldownDisplayTotalMs = 0;
+    this.cooldownTotalSec = 0;
+  }
+
+  /** 为刚发出的打招呼锁定随机冷却截止时间（暂停期间不重置，恢复时自动续跑剩余时间） */
+  _armCooldownWindow(baseTs = this.nowFn()) {
     const minSec = clamp(
       Number(this.execConfig.minIntervalSec ?? DEFAULT_EXEC_CONFIG.minIntervalSec),
       HARD_LIMITS.MIN_COOLDOWN_FLOOR_SEC,
@@ -2065,23 +2083,63 @@ export class AutoExecutor {
     const displayTotalMs = Math.round(totalSec * 1000);
     const scale = Math.max(0.0001, Number(this.timings.cooldownScale) || 1);
     const actualDurationMs = Math.max(1, Math.round(displayTotalMs * scale));
+
+    this.cooldownTotalSec = totalSec;
+    this.cooldownDisplayTotalMs = displayTotalMs;
+    this.cooldownDeadlineAt = baseTs + actualDurationMs;
+  }
+
+  /** 恢复执行时若上次发送的冷却保护窗尚未过期，继续倒计时直到满额 */
+  async _resumePendingCooldownIfNeeded(signal) {
+    if (!this.cooldownDeadlineAt) return true;
+    if (this.cooldownDeadlineAt <= this.nowFn()) {
+      this._clearPendingCooldownWindow();
+      return true;
+    }
+    return await this._runCooldownUntil(signal);
+  }
+
+  /** 执行 40.0~80.0s（1 位小数）随机冷却倒计时，每 100ms 刷新并推送 SidePanel */
+  async _runRandomCooldown(signal) {
+    if (!this.cooldownDeadlineAt) {
+      this._armCooldownWindow(this.nowFn());
+    }
+    return await this._runCooldownUntil(signal);
+  }
+
+  /** 沿已锁定的冷却截止时间戳倒计时；若中途暂停/熔断则保留截止时间供 resume() 续跑 */
+  async _runCooldownUntil(signal) {
+    const endAt = this.cooldownDeadlineAt;
+    const displayTotalMs = this.cooldownDisplayTotalMs;
+    const totalSec = this.cooldownTotalSec;
+    const scale = Math.max(0.0001, Number(this.timings.cooldownScale) || 1);
     const tickMs = Math.max(5, Number(this.timings.countdownTickMs) || 100);
 
-    const startAt = this.nowFn();
-    const endAt = startAt + actualDurationMs;
+    const initActualRemaining = Math.max(0, endAt - this.nowFn());
+    if (initActualRemaining <= 0) {
+      this._clearPendingCooldownWindow();
+      return true;
+    }
+
+    const initDisplayRemaining =
+      scale === 1 ? initActualRemaining : Math.round(initActualRemaining / scale);
+    const initProgress =
+      displayTotalMs > 0
+        ? clamp(Math.round(((displayTotalMs - initDisplayRemaining) / displayTotalMs) * 100), 0, 100, 0)
+        : 100;
 
     this.status = EXEC_STATUS.COOLDOWN;
     this.cooldown = {
       active: true,
       totalSec,
       totalMs: displayTotalMs,
-      remainingMs: displayTotalMs,
-      remainingText: formatCountdownSec(displayTotalMs),
-      progress: 0
+      remainingMs: initDisplayRemaining,
+      remainingText: formatCountdownSec(initDisplayRemaining),
+      progress: initProgress
     };
     this._emitUpdate();
 
-    let lastGuardCheck = startAt;
+    let lastGuardCheck = this.nowFn();
     while (!signal.aborted && this.isActive()) {
       const now = this.nowFn();
       const actualRemaining = Math.max(0, endAt - now);
@@ -2116,6 +2174,7 @@ export class AutoExecutor {
 
     if (signal.aborted || !this.isActive()) return false;
 
+    this._clearPendingCooldownWindow();
     this.cooldown = this._createEmptyCooldown();
     this.status = EXEC_STATUS.RUNNING;
     this._emitUpdate();
@@ -2181,6 +2240,7 @@ export class AutoExecutor {
     const activeSessionId = this.sessionId;
     this.status = EXEC_STATUS.COMPLETED;
     this.cooldown = this._createEmptyCooldown();
+    this._clearPendingCooldownWindow();
     this.currentJob = null;
     await this._releaseLockSafely(reason, activeSessionId);
     await this._log({
