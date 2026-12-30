@@ -32,6 +32,7 @@ import {
   downloadJsonFile,
   escapeHtml,
   formatCountdownSec,
+  formatLocalDate,
   formatLocalDateTime,
   formatRelativeTime,
   parseKeywordList
@@ -271,6 +272,7 @@ const els = {
   logQuickPills: Array.from(document.querySelectorAll('#log-quick-pills .q-pill')),
   searchLogs: document.getElementById('search-logs'),
   filterLogLevel: document.getElementById('filter-log-level'),
+  btnExportTodayLogs: document.getElementById('btn-export-today-logs'),
   btnExportLogs: document.getElementById('btn-export-logs'),
   btnClearLogs: document.getElementById('btn-clear-logs'),
   btnRefreshLogs: document.getElementById('btn-refresh-logs'),
@@ -830,6 +832,7 @@ function syncOnboardingLockState() {
     els.btnRefreshRecords,
     els.filterRecordStatus,
     els.searchRecords,
+    els.btnExportTodayLogs,
     els.btnExportLogs,
     els.btnClearLogs,
     els.btnRefreshLogs,
@@ -1938,33 +1941,77 @@ async function handleCopyLogDetail(btn) {
   }
 }
 
-async function handleExportLogs() {
-  if (!requireOnboardingConfirmed()) return;
-  const res = await sendToBackground(MSG.GET_LOGS, { level: 'all' });
+async function exportLogsByScope({ todayOnly = false } = {}) {
+  const res = await sendToBackground(
+    MSG.GET_LOGS,
+    todayOnly ? { level: 'all', todayOnly: true } : { level: 'all' }
+  );
   if (!res.ok) {
     showToast(res.error || '导出日志失败', 'error');
     return;
   }
-  const payload = {
-    exportedAt: Date.now(),
-    total: res.data?.total || 0,
-    logs: res.data?.logs || []
-  };
+
+  const now = Date.now();
+  const logs = Array.isArray(res.data?.logs) ? res.data.logs : [];
+  const targetDate = res.data?.date || formatLocalDate(now);
+
+  if (todayOnly && logs.length === 0) {
+    showToast(`今日（${targetDate}）暂无运行日志可导出`, 'info');
+    return;
+  }
+
+  const payload = todayOnly
+    ? {
+        exportedAt: now,
+        scope: 'today',
+        date: targetDate,
+        total: logs.length,
+        logs
+      }
+    : {
+        exportedAt: now,
+        scope: 'all',
+        total: res.data?.total ?? logs.length,
+        logs
+      };
+
   try {
     const out = await downloadJsonFile({
       data: payload,
       subfolder: 'boss-job-assistant-logs',
-      filenamePrefix: 'boss-job-assistant-logs'
+      filenamePrefix: todayOnly
+        ? 'boss-job-assistant-logs-today'
+        : 'boss-job-assistant-logs',
+      now
     });
-    showToast(
-      out.usedDownloadsApi
-        ? `日志已导出至 下载/${out.filename}`
-        : `运行日志已导出：${out.baseName}`,
-      'ok'
-    );
+    if (todayOnly) {
+      showToast(
+        out.usedDownloadsApi
+          ? `今日日志（${logs.length} 条）已导出至 下载/${out.filename}`
+          : `今日运行日志（${logs.length} 条）已导出：${out.baseName}`,
+        'ok'
+      );
+    } else {
+      showToast(
+        out.usedDownloadsApi
+          ? `日志已导出至 下载/${out.filename}`
+          : `运行日志已导出：${out.baseName}`,
+        'ok'
+      );
+    }
   } catch (err) {
     showToast(err?.message || '导出日志失败', 'error');
   }
+}
+
+async function handleExportTodayLogs() {
+  if (!requireOnboardingConfirmed()) return;
+  await exportLogsByScope({ todayOnly: true });
+}
+
+async function handleExportLogs() {
+  if (!requireOnboardingConfirmed()) return;
+  await exportLogsByScope({ todayOnly: false });
 }
 
 async function handleClearLogsOnly() {
@@ -2736,6 +2783,7 @@ function bindEvents() {
     if (!requireOnboardingConfirmed()) return;
     loadLogs();
   });
+  els.btnExportTodayLogs?.addEventListener('click', handleExportTodayLogs);
   els.btnExportLogs.addEventListener('click', handleExportLogs);
   els.btnClearLogs.addEventListener('click', handleClearLogsOnly);
   els.logsList.addEventListener('click', (event) => {

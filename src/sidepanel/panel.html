@@ -466,7 +466,6 @@
               <button type="button" class="q-pill" data-log-filter="warn_error">仅看异常</button>
             </div>
             <div class="toolbar-actions">
-              <button type="button" class="btn btn-secondary btn-xs" id="btn-export-logs">导出 JSON</button>
               <button type="button" class="btn btn-danger-soft btn-xs" id="btn-clear-logs">清空日志</button>
             </div>
           </div>
@@ -480,6 +479,11 @@
               <option value="warn">WARN</option>
               <option value="error">ERROR</option>
             </select>
+          </div>
+
+          <div class="log-export-row">
+            <button type="button" class="btn btn-soft btn-xs" id="btn-export-today-logs" title="仅导出今日运行日志 JSON">仅导出今日</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="btn-export-logs" title="导出本地全部历史运行日志 JSON">导出全部 JSON</button>
           </div>
           <p class="log-safety-note">清空运行日志仅删除此处排障记录，绝不影响已沟通去重台账与回复率数据。</p>
         </div>
@@ -573,7 +577,7 @@
             <h3>四、回复率统计与排查日志</h3>
             <ul class="guide-list">
               <li><strong>看回复率</strong>：日常访问 BOSS 聊天页自动只读识别 HR 回复，也可在 <strong>「沟通统计」</strong> 手动标记「已回复 / 约面试 / 不合适」。</li>
-              <li><strong>问题反馈</strong>：全程无需在 BOSS 页按 <code>F12</code>；切到 <strong>「运行日志」→ 点「导出 JSON」</strong>，文件会自动归档到 <code>下载/boss-job-assistant-logs/</code> 目录。</li>
+              <li><strong>问题反馈</strong>：全程无需在 BOSS 页按 <code>F12</code>；切到 <strong>「运行日志」→ 点「仅导出今日」或「导出全部 JSON」</strong>，文件会自动归档到 <code>下载/boss-job-assistant-logs/</code> 目录。</li>
             </ul>
           </section>
           <div id="guide-disclaimer-slot"></div>

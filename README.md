@@ -348,7 +348,7 @@ BOSS 直聘网页端打开 `F12` 可能触发页面退出，**测试人员全程
 1. **自动记录全覆盖**：扫描为 0 张卡片（`scan_empty_result`）、任何安全熔断（`breaker_*`）、超时结果未知（`greet_unknown_result`）、以及内容脚本/后台/三端界面的未捕获异常，都会自动落盘到运行日志，并附带**脱敏 DOM 诊断详情（`detail`）**（仅含 `pathname`、命中的选择器、卡片数、详情面板可见性、右侧按钮状态/短文案、可见弹窗标题片段，**绝不含 URL 参数 token、账号信息或聊天正文**）。
 2. **侧边栏直接展开查看**：在侧边栏 **「运行日志」** 中点击对应条目下方的 **「诊断详情」** 即可查看。
 3. **标准提报步骤**：
-   - 优先到侧边栏 **「运行日志」→ 点击「导出日志 JSON」**，浏览器会自动将文件归档保存至 **`下载目录/boss-job-assistant-logs/boss-job-assistant-logs-YYYY-MM-DD_HH-mm-ss.json`**，直接把该文件发给开发者；
+   - 优先到侧边栏 **「运行日志」→ 点击「仅导出今日」**（排查当天问题更清爽，自动保存至 **`下载目录/boss-job-assistant-logs/boss-job-assistant-logs-today-YYYY-MM-DD_HH-mm-ss.json`**），或点击 **「导出全部 JSON」**（保存至 **`下载目录/boss-job-assistant-logs/boss-job-assistant-logs-YYYY-MM-DD_HH-mm-ss.json`**），直接把文件发给开发者；
    - 如需一并复现筛选规则，到设置页点击 **「导出全部数据 JSON」**（同样自动归档至 **`下载目录/boss-job-assistant-logs/boss-job-assistant-backup-YYYY-MM-DD_HH-mm-ss.json`**）提交即可；
    - 极端扩展崩溃可前往 `chrome://extensions/` 点击本扩展卡片上的 **`Errors（错误）`** 截图提交。
 

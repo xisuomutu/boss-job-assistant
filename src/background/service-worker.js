@@ -23,7 +23,7 @@ import {
   ok
 } from '../shared/protocol.js';
 import { createStorageAdapter } from '../shared/storage.js';
-import { cleanText, generateId } from '../shared/utils.js';
+import { cleanText, formatLocalDate, generateId } from '../shared/utils.js';
 import { buildJobIdentity } from '../engine/deduplicator.js';
 import { sanitizeDisplaySalary } from '../engine/job-normalizer.js';
 import { validateRulesConflict } from '../engine/matcher.js';
@@ -817,13 +817,34 @@ export function createBackgroundController({
         case MSG.GET_LOGS: {
           const logs = await storage.getLogs();
           const level = payload.level ? String(payload.level) : '';
+          const todayOnly = Boolean(payload.todayOnly);
+          const dateFilter = payload.date
+            ? String(payload.date).trim()
+            : todayOnly
+              ? formatLocalDate(nowFn())
+              : '';
           let list = [...logs].reverse();
+          if (dateFilter) {
+            list = list.filter(
+              (item) => item?.timestamp && formatLocalDate(item.timestamp) === dateFilter
+            );
+          }
+          const scopedTotal = list.length;
           if (level && level !== 'all') {
             list = list.filter((item) => item.level === level);
           }
           const limit = Number(payload.limit);
           if (Number.isFinite(limit) && limit > 0) {
             list = list.slice(0, limit);
+          }
+          if (dateFilter) {
+            return ok({
+              logs: list,
+              total: scopedTotal,
+              allTotal: logs.length,
+              scope: todayOnly ? 'today' : 'date',
+              date: dateFilter
+            });
           }
           return ok({ logs: list, total: logs.length });
         }

@@ -4732,6 +4732,7 @@ test('69. SidePanel 首次使用必读未完成前全界面按钮与标签页锁
     'handleSaveProfile',
     'handleRecordStatusChange',
     'handleCopyLogDetail',
+    'handleExportTodayLogs',
     'handleExportLogs',
     'handleClearLogsOnly'
   ];
@@ -5081,4 +5082,89 @@ test('73. 冷却中途暂停后立刻恢复必须继承剩余冷却保护窗口�
   await harnessExpired.executor.waitForIdle();
   assert.equal(extraCooldownOnResume, false, '暂停时长已超过冷却截止时间时，恢复不应重复等待');
   assert.equal(harnessExpired.getCounts().greetClickCount, 2);
+});
+
+test('74. 仅导出今日日志：后台按本地自然日筛选、全量向后兼容与侧边栏导出契约校验', async () => {
+  const storage = createStorageAdapter(createMemoryStorageArea());
+  const now = new Date(2026, 11, 30, 15, 30, 0).getTime();
+  const yesterday = new Date(2026, 11, 29, 16, 40, 0).getTime();
+  const todayEarly = new Date(2026, 11, 30, 9, 15, 0).getTime();
+  const todayLate = new Date(2026, 11, 30, 15, 29, 0).getTime();
+
+  await storage.saveLogs([
+    { id: 'l1', timestamp: yesterday, level: 'info', event: 'greet_sent', title: '昨日岗位' },
+    { id: 'l2', timestamp: todayEarly, level: 'warn', event: 'breaker_tab_hidden', title: '今日告警' },
+    { id: 'l3', timestamp: todayLate, level: 'info', event: 'greet_sent', title: '今日岗位' }
+  ]);
+
+  const controller = createBackgroundController({ storage, nowFn: () => now });
+
+  // 1. 不传 todayOnly 时保持全量导出向后兼容（倒序）
+  const allRes = await controller.handleMessage(createMessage(MSG.GET_LOGS, { level: 'all' }));
+  assert.equal(allRes.ok, true);
+  assert.equal(allRes.data.total, 3);
+  assert.deepEqual(allRes.data.logs.map((item) => item.id), ['l3', 'l2', 'l1']);
+
+  // 2. 传 todayOnly: true 仅返回当日日志，并附带 scope/date/allTotal 元信息
+  const todayRes = await controller.handleMessage(
+    createMessage(MSG.GET_LOGS, { level: 'all', todayOnly: true })
+  );
+  assert.equal(todayRes.ok, true);
+  assert.equal(todayRes.data.scope, 'today');
+  assert.equal(todayRes.data.date, '2026-12-30');
+  assert.equal(todayRes.data.total, 2);
+  assert.equal(todayRes.data.allTotal, 3);
+  assert.deepEqual(todayRes.data.logs.map((item) => item.id), ['l3', 'l2']);
+
+  // 3. todayOnly 与 level / limit 组合筛选正常
+  const todayWarnRes = await controller.handleMessage(
+    createMessage(MSG.GET_LOGS, { level: 'warn', todayOnly: true })
+  );
+  assert.equal(todayWarnRes.ok, true);
+  assert.equal(todayWarnRes.data.total, 2);
+  assert.deepEqual(todayWarnRes.data.logs.map((item) => item.id), ['l2']);
+
+  // 4. 指定 date 无记录时安全返回空列表
+  const emptyDayRes = await controller.handleMessage(
+    createMessage(MSG.GET_LOGS, { level: 'all', date: '2026-12-31' })
+  );
+  assert.equal(emptyDayRes.ok, true);
+  assert.equal(emptyDayRes.data.total, 0);
+  assert.deepEqual(emptyDayRes.data.logs, []);
+
+  // 5. 今日导出文件固定归档至 boss-job-assistant-logs/boss-job-assistant-logs-today-YYYY-MM-DD_HH-mm-ss.json
+  const downloadCalls = [];
+  const out = await downloadJsonFile({
+    data: {
+      exportedAt: now,
+      scope: 'today',
+      date: todayRes.data.date,
+      total: todayRes.data.logs.length,
+      logs: todayRes.data.logs
+    },
+    subfolder: 'boss-job-assistant-logs',
+    filenamePrefix: 'boss-job-assistant-logs-today',
+    now,
+    downloadsApi: {
+      download: async (opts) => {
+        downloadCalls.push(opts);
+        return 1;
+      }
+    }
+  });
+  assert.equal(out.usedDownloadsApi, true);
+  assert.equal(out.filename, 'boss-job-assistant-logs/boss-job-assistant-logs-today-2026-12-30_15-30-00.json');
+  assert.equal(downloadCalls.length, 1);
+
+  // 6. 侧边栏 HTML / CSS / JS 结构、首次必读锁定清单与按钮事件契约校验
+  const panelHtml = readFileSync(new URL('../src/sidepanel/panel.html', import.meta.url), 'utf8');
+  const panelCss = readFileSync(new URL('../src/sidepanel/panel.css', import.meta.url), 'utf8');
+  const panelJs = readFileSync(new URL('../src/sidepanel/panel.js', import.meta.url), 'utf8');
+  assert.ok(panelHtml.includes('id="btn-export-today-logs"'), 'panel.html 必须包含仅导出今日按钮');
+  assert.ok(panelHtml.includes('id="btn-export-logs"'), 'panel.html 必须保留导出全部日志按钮');
+  assert.match(panelCss, /\.log-export-row\s*\{/);
+  assert.match(panelJs, /btnExportTodayLogs:\s*document\.getElementById\('btn-export-today-logs'\)/);
+  assert.match(panelJs, /els\.btnExportTodayLogs,/);
+  assert.match(panelJs, /filenamePrefix:\s*todayOnly[\s\S]*?'boss-job-assistant-logs-today'/);
+  assert.match(panelJs, /els\.btnExportTodayLogs\?\.addEventListener\('click',\s*handleExportTodayLogs\)/);
 });
