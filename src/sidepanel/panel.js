@@ -34,6 +34,7 @@ import {
   formatCountdownSec,
   formatLocalDate,
   formatLocalDateTime,
+  formatLogEntryForExport,
   formatRelativeTime,
   parseKeywordList
 } from '../shared/utils.js';
@@ -118,6 +119,7 @@ const WARN_ONLY_BLOCKER_KINDS = new Set([
   'rule_conflict',
   'sidepanel_closed',
   'tab_hidden',
+  'communication_quota_warning',
   'session_lock_failed',
   'start_rejected'
 ]);
@@ -130,6 +132,11 @@ const LOG_EVENT_LABELS = Object.freeze({
   scan_completed: '页面扫描完成',
   greet_sent: '打招呼成功',
   greet_unknown_result: '打招呼结果未知',
+  breaker_communication_limit: '触发平台今日沟通上限',
+  breaker_communication_quota_warning: '触发平台剩余额度提醒',
+  breaker_unknown_result: '打招呼结果未知熔断',
+  breaker_tab_hidden: '页面切后台自动暂停',
+  breaker_user_conflict: '手动操作冲突暂停',
   session_started: '开始自动执行',
   session_completed: '自动执行完成',
   session_stopped: '已停止执行',
@@ -1835,7 +1842,8 @@ function renderLogsList() {
     filtered = filtered.filter((l) => {
       const eventLabel = LOG_EVENT_LABELS[l.event] || '';
       const statusLabel = JOB_STATUS_LABELS[l.status] || EXEC_STATUS_LABELS[l.status] || '';
-      const hay = `${l.event || ''} ${eventLabel} ${l.title || ''} ${l.company || ''} ${l.reason || ''} ${l.status || ''} ${statusLabel}`.toLowerCase();
+      const timeLabel = l.timestamp ? formatLocalDateTime(l.timestamp) : '';
+      const hay = `${timeLabel} ${l.event || ''} ${eventLabel} ${l.title || ''} ${l.company || ''} ${l.reason || ''} ${l.status || ''} ${statusLabel}`.toLowerCase();
       return hay.includes(query);
     });
   }
@@ -1952,27 +1960,33 @@ async function exportLogsByScope({ todayOnly = false } = {}) {
   }
 
   const now = Date.now();
-  const logs = Array.isArray(res.data?.logs) ? res.data.logs : [];
+  const rawLogs = Array.isArray(res.data?.logs) ? res.data.logs : [];
   const targetDate = res.data?.date || formatLocalDate(now);
+  // 前端二次按日期兜底过滤：即使旧版 Service Worker 尚未重载返回了全量日志，也保证「仅导出今日」绝不混入历史日期
+  const scopedLogs = todayOnly
+    ? rawLogs.filter((item) => item?.timestamp && formatLocalDate(item.timestamp) === targetDate)
+    : rawLogs;
 
-  if (todayOnly && logs.length === 0) {
+  if (todayOnly && scopedLogs.length === 0) {
     showToast(`今日（${targetDate}）暂无运行日志可导出`, 'info');
     return;
   }
 
+  const formattedLogs = scopedLogs.map((item) => formatLogEntryForExport(item));
+  const exportedAtText = formatLocalDateTime(now);
   const payload = todayOnly
     ? {
-        exportedAt: now,
+        exportedAt: exportedAtText,
         scope: 'today',
         date: targetDate,
-        total: logs.length,
-        logs
+        total: formattedLogs.length,
+        logs: formattedLogs
       }
     : {
-        exportedAt: now,
+        exportedAt: exportedAtText,
         scope: 'all',
-        total: res.data?.total ?? logs.length,
-        logs
+        total: formattedLogs.length,
+        logs: formattedLogs
       };
 
   try {
@@ -1987,8 +2001,8 @@ async function exportLogsByScope({ todayOnly = false } = {}) {
     if (todayOnly) {
       showToast(
         out.usedDownloadsApi
-          ? `今日日志（${logs.length} 条）已导出至 下载/${out.filename}`
-          : `今日运行日志（${logs.length} 条）已导出：${out.baseName}`,
+          ? `今日日志（${formattedLogs.length} 条）已导出至 下载/${out.filename}`
+          : `今日运行日志（${formattedLogs.length} 条）已导出：${out.baseName}`,
         'ok'
       );
     } else {

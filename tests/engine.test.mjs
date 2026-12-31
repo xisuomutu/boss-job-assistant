@@ -44,9 +44,12 @@ import {
   formatCountdownSec,
   formatFilenameTimestamp,
   formatLocalDate,
+  formatLocalDateTime,
+  formatLogEntryForExport,
   isAllowedBossHost,
   matchTermWithBoundary,
   parseAliasText,
+  parseTimestampMs,
   pickRandomIntervalSec,
   repairAliasMap
 } from '../src/shared/utils.js';
@@ -5167,4 +5170,251 @@ test('74. 仅导出今日日志：后台按本地自然日筛选、全量向后�
   assert.match(panelJs, /els\.btnExportTodayLogs,/);
   assert.match(panelJs, /filenamePrefix:\s*todayOnly[\s\S]*?'boss-job-assistant-logs-today'/);
   assert.match(panelJs, /els\.btnExportTodayLogs\?\.addEventListener\('click',\s*handleExportTodayLogs\)/);
+});
+
+test('75. BOSS 150份上限弹窗、120份剩余额度提醒弹窗/Toast 精准识别与执行器熔断闭环', async () => {
+  // A. 复现 150 份真实截图弹窗：自定义类名（不在预设 modal 容器清单中）且页面同时存在正常职位列表与详情
+  const jobList = new MiniElement('div', {
+    classes: ['rec-job-list'],
+    children: [
+      new MiniElement('div', { classes: ['job-card-box'], text: 'AI开发工程师 飞络信息' })
+    ]
+  });
+  const detailBox = new MiniElement('div', {
+    classes: ['job-detail-box'],
+    children: [
+      new MiniElement('div', {
+        classes: ['desc'],
+        // 职位描述里故意包含风控/上限字样，验证绝不误报
+        text: '负责反作弊系统研发，处理操作过于频繁、安全验证与今日沟通已达上限告警策略。'
+      }),
+      new MiniElement('div', {
+        classes: ['job-detail-op'],
+        children: [new MiniElement('a', { classes: ['op-btn', 'op-btn-chat'], text: '立即沟通' })]
+      })
+    ]
+  });
+  const normalToast = new MiniElement('div', {
+    classes: ['boss-toast'],
+    text: '收藏成功'
+  });
+
+  // 仅存在职位描述+普通 Toast 时不得误判阻断
+  const envClean = createMiniDocument({
+    url: 'https://www.zhipin.com/web/geek/jobs',
+    bodyChildren: [jobList, detailBox, normalToast]
+  });
+  assert.equal(detectRiskOrBlocker(envClean.doc, envClean.win).blocked, false);
+
+  // 出现 150 份上限零 class 依赖弹窗 -> 精准识别为 communication_limit
+  const limitPopup = new MiniElement('div', {
+    classes: ['custom-vue-alert-wrap'],
+    children: [
+      new MiniElement('div', { classes: ['alert-title'], text: '您已达到沟通上限' }),
+      new MiniElement('div', {
+        classes: ['alert-content'],
+        text: '您今天已与150位BOSS沟通，休息一下，明天再来吧~'
+      }),
+      new MiniElement('button', { classes: ['alert-ok'], text: '确定' })
+    ]
+  });
+  const envLimit = createMiniDocument({
+    url: 'https://www.zhipin.com/web/geek/jobs',
+    bodyChildren: [jobList, detailBox, limitPopup]
+  });
+  const limitRisk = detectRiskOrBlocker(envLimit.doc, envLimit.win);
+  assert.equal(limitRisk.blocked, true);
+  assert.equal(limitRisk.kind, 'communication_limit');
+  assert.match(limitRisk.detail, /您已达到沟通上限/);
+
+  // B. 120 份节点剩余额度提醒弹窗（自定义类名）-> 精准识别为 communication_quota_warning
+  const quotaPopup = new MiniElement('div', {
+    classes: ['custom-quota-tip'],
+    children: [
+      new MiniElement('div', { text: '温馨提示' }),
+      new MiniElement('div', { text: '您今天已与120位BOSS沟通，还剩30位BOSS可沟通' }),
+      new MiniElement('button', { text: '确定' })
+    ]
+  });
+  const envQuota = createMiniDocument({
+    url: 'https://www.zhipin.com/web/geek/jobs',
+    bodyChildren: [jobList, detailBox, quotaPopup]
+  });
+  const quotaRisk = detectRiskOrBlocker(envQuota.doc, envQuota.win);
+  assert.equal(quotaRisk.blocked, true);
+  assert.equal(quotaRisk.kind, 'communication_quota_warning');
+  assert.match(quotaRisk.detail, /还剩30位BOSS可沟通/);
+
+  // C. Toast 轻提示形式触发上限 / 额度提醒同样可检出，且诊断快照保留 visibleToastSnippets
+  const limitToast = new MiniElement('div', {
+    classes: ['boss-toast'],
+    text: '今日还剩30次沟通机会，请合理安排'
+  });
+  const envToast = createMiniDocument({
+    url: 'https://www.zhipin.com/web/geek/jobs',
+    bodyChildren: [jobList, detailBox, limitToast]
+  });
+  const toastRisk = detectRiskOrBlocker(envToast.doc, envToast.win);
+  assert.equal(toastRisk.blocked, true);
+  assert.equal(toastRisk.kind, 'communication_quota_warning');
+  const diag = collectDomDiagnostics(envToast.doc, envToast.win);
+  assert.ok(Array.isArray(diag.visibleToastSnippets) && diag.visibleToastSnippets.length === 1);
+
+  // D. AutoExecutor 点击「立即沟通」后若出现 150 上限或 120 额度提醒，应精准熔断并标 failed（绝不标 unknown_result）
+  const waitForBlocked = async (exec, maxMs = 1500) => {
+    const start = Date.now();
+    while (exec.status !== EXEC_STATUS.BLOCKED && Date.now() - start < maxMs) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+
+  const harnessLimit = await createExecutorTestHarness({
+    batches: [
+      [
+        makeGoodJob({
+          url: 'https://www.zhipin.com/job_detail/BOSS_LIMIT_150.html',
+          domJobId: 'BOSS_LIMIT_150',
+          title: 'AI开发工程师（python）',
+          company: '飞络信息',
+          cityRaw: '杭州'
+        })
+      ]
+    ],
+    behavior: {
+      triggerRiskOnGreet: {
+        blocked: true,
+        kind: 'communication_limit',
+        message: '检测到 BOSS 直聘提示「今日沟通已达上限」：您已达到沟通上限',
+        detail: '您已达到沟通上限 您今天已与150位BOSS沟通，休息一下，明天再来吧~'
+      }
+    }
+  });
+
+  await harnessLimit.executor.start();
+  await waitForBlocked(harnessLimit.executor);
+  assert.equal(harnessLimit.executor.status, EXEC_STATUS.BLOCKED);
+  assert.equal(harnessLimit.executor.blocker?.kind, 'communication_limit');
+  const limitRec = Object.values(await harnessLimit.storage.getRecordsMap())[0];
+  assert.equal(limitRec?.status, JOB_STATUS.FAILED);
+  const limitLogs = await harnessLimit.storage.getLogs();
+  const limitBreakerLog = limitLogs.find((l) => l.event === 'breaker_communication_limit');
+  assert.ok(limitBreakerLog, '必须写入 breaker_communication_limit 事件日志');
+  assert.match(limitBreakerLog.detail?.blockerText || '', /您今天已与150位BOSS沟通/);
+
+  const harnessQuota = await createExecutorTestHarness({
+    batches: [
+      [
+        makeGoodJob({
+          url: 'https://www.zhipin.com/job_detail/BOSS_QUOTA_120.html',
+          domJobId: 'BOSS_QUOTA_120',
+          title: 'AI开发工程师',
+          company: '北京瑞风协同',
+          cityRaw: '杭州'
+        })
+      ]
+    ],
+    behavior: {
+      triggerRiskOnGreet: {
+        blocked: true,
+        kind: 'communication_quota_warning',
+        message: '检测到 BOSS 直聘剩余沟通额度提醒：您今天已与120位BOSS沟通，还剩30位BOSS可沟通',
+        detail: '您今天已与120位BOSS沟通，还剩30位BOSS可沟通'
+      }
+    }
+  });
+
+  await harnessQuota.executor.start();
+  await waitForBlocked(harnessQuota.executor);
+  assert.equal(harnessQuota.executor.status, EXEC_STATUS.BLOCKED);
+  assert.equal(harnessQuota.executor.blocker?.kind, 'communication_quota_warning');
+  const quotaRec = Object.values(await harnessQuota.storage.getRecordsMap())[0];
+  assert.equal(quotaRec?.status, JOB_STATUS.FAILED);
+  const quotaLogs = await harnessQuota.storage.getLogs();
+  const quotaBreakerLog = quotaLogs.find((l) => l.event === 'breaker_communication_quota_warning');
+  assert.ok(quotaBreakerLog, '必须写入 breaker_communication_quota_warning 事件日志');
+  assert.equal(quotaBreakerLog.level, 'warn');
+});
+
+test('76. inspectActionButton 兼容 is-disabled 禁用态，以及大模型/人工智能岗位别名补全', () => {
+  // A. BOSS Vue 禁用类 op-btn op-btn-chat is-disabled 必须判为 disabled
+  const disabledDetail = new MiniElement('div', {
+    classes: ['job-detail-box'],
+    children: [
+      new MiniElement('div', {
+        classes: ['job-detail-op'],
+        children: [
+          new MiniElement('a', { classes: ['op-btn', 'op-btn-chat', 'is-disabled'], text: '立即沟通' }),
+          new MiniElement('a', { classes: ['op-btn', 'op-btn-like'], text: '收藏' })
+        ]
+      })
+    ]
+  });
+  const envDisabled = createMiniDocument({ bodyChildren: [disabledDetail] });
+  assert.equal(inspectActionButton(envDisabled.doc, envDisabled.win).status, 'disabled');
+
+  // B. 岗位别名补充验证：大模型应用工程师、AI 大模型应用工程师、人工智能开发工程师均命中「大模型工程师」
+  const profile = makeBaseProfile({ targetPositions: ['大模型工程师'], targetCities: [] });
+  for (const title of ['大模型应用工程师', 'AI 大模型应用工程师', 'AI模型应用工程师', '人工智能开发工程师', '人工智能开发（大模型方向）']) {
+    const res = evaluateJob(
+      makeGoodJob({ title, cityRaw: '上海', description: '负责大模型应用开发，熟悉 Python 和 RAG' }),
+      profile,
+      DEFAULT_RULES,
+      {}
+    );
+    assert.equal(res.eligibleForAuto, true, `岗位「${title}」应命中大模型工程师别名并允许自动沟通`);
+  }
+});
+
+test('77. 导出日志可读时间格式（YYYY-MM-DD HH:mm:ss）、时间解析兼容与前端今日兜底过滤', async () => {
+  const sampleMs = new Date(2026, 11, 31, 15, 22, 8).getTime();
+  const formatted = formatLocalDateTime(sampleMs);
+  assert.equal(formatted, '2026-12-31 15:22:08');
+
+  // 1. parseTimestampMs 同时兼容毫秒数字与本地可读时间字符串，往返一致
+  assert.equal(parseTimestampMs(sampleMs), sampleMs);
+  assert.equal(parseTimestampMs('2026-12-31 15:22:08'), sampleMs);
+  assert.equal(formatLocalDate('2026-12-31 15:22:08'), '2026-12-31');
+  assert.equal(formatLocalDateTime('2026-12-31 15:22:08'), '2026-12-31 15:22:08');
+
+  // 2. formatLogEntryForExport 将 timestamp 转为可读时间并置顶，同时保留其余字段且不产生重复 time 键
+  const exported = formatLogEntryForExport({
+    company: '飞络信息',
+    detail: { cardCount: 195 },
+    event: 'breaker_communication_limit',
+    id: 'log_1',
+    jobKey: 'job:abc',
+    level: 'error',
+    reason: '今日沟通已达上限',
+    score: 90,
+    sessionId: 'sess_1',
+    status: 'blocked',
+    timestamp: sampleMs,
+    time: 'should_not_duplicate',
+    title: 'AI开发工程师'
+  });
+  assert.equal(Object.keys(exported)[0], 'timestamp');
+  assert.equal(exported.timestamp, '2026-12-31 15:22:08');
+  assert.equal('time' in exported, false);
+  assert.equal(exported.company, '飞络信息');
+  assert.deepEqual(exported.detail, { cardCount: 195 });
+
+  // 3. pruneExpiredLogs 兼容可读时间字符串与数字时间戳，不会误删近期日志
+  const storage = createStorageAdapter(createMemoryStorageArea());
+  const now = Date.now();
+  const recentReadable = formatLocalDateTime(now - 3600_000);
+  const expiredReadable = formatLocalDateTime(now - 30 * 86400_000);
+  await storage.saveLogs([
+    { id: 'old_readable', timestamp: expiredReadable, level: 'info', event: 'greet_sent' },
+    { id: 'new_readable', timestamp: recentReadable, level: 'info', event: 'greet_sent' },
+    { id: 'new_num', timestamp: now - 1000, level: 'info', event: 'greet_sent' }
+  ]);
+  const kept = await storage.pruneExpiredLogs(14);
+  assert.deepEqual(kept.map((x) => x.id), ['new_readable', 'new_num']);
+
+  // 4. panel.js 导出契约：使用 formatLocalDateTime(now) 与 formatLogEntryForExport，且 todayOnly 具备前端二次按日兜底过滤
+  const panelJs = readFileSync(new URL('../src/sidepanel/panel.js', import.meta.url), 'utf8');
+  assert.match(panelJs, /const scopedLogs = todayOnly\s*\?\s*rawLogs\.filter\(/);
+  assert.match(panelJs, /const formattedLogs = scopedLogs\.map\(\(item\) => formatLogEntryForExport\(item\)\);/);
+  assert.match(panelJs, /const exportedAtText = formatLocalDateTime\(now\);/);
+  assert.match(panelJs, /exportedAt:\s*exportedAtText/);
 });

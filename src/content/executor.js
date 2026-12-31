@@ -42,6 +42,7 @@ const ACTIVE_EXEC_STATUSES = new Set([
 const BLOCKING_GATE_KINDS = new Set([
   'risk_control',
   'communication_limit',
+  'communication_quota_warning',
   'login_required',
   'resume_prompt',
   'unknown_modal'
@@ -1303,19 +1304,28 @@ export class AutoExecutor {
 
     const risk = this.adapter.detectRiskOrBlocker();
     if (risk.blocked) {
+      const isQuotaWarning = risk.kind === 'communication_quota_warning';
       await this._tripBreaker({
         targetStatus: EXEC_STATUS.BLOCKED,
         kind: risk.kind || 'risk_control',
         title:
           risk.kind === 'communication_limit'
             ? '今日沟通已达平台上限'
-            : risk.kind === 'login_required'
-              ? '检测到登录失效'
-              : '检测到风控/验证码/阻断弹窗',
+            : isQuotaWarning
+              ? '检测到 BOSS 剩余沟通额度提醒，已暂停'
+              : risk.kind === 'login_required'
+                ? '检测到登录失效'
+                : '检测到风控/验证码/阻断弹窗',
         what: risk.message,
         sentStatus: '在发送前及时拦截，未向当前岗位发出消息',
-        nextStep: '请在 BOSS 页面人工完成验证或处理弹窗后再决定是否恢复',
-        level: 'error'
+        nextStep:
+          risk.kind === 'communication_limit'
+            ? '今日平台沟通额度已用完，请明天再试，无需继续点击恢复'
+            : isQuotaWarning
+              ? '请在 BOSS 页面点击「确定/知道了」关闭提醒弹窗后，按需点击「恢复」继续执行'
+              : '请在 BOSS 页面人工完成验证或处理弹窗后再决定是否恢复',
+        level: isQuotaWarning ? 'warn' : 'error',
+        detail: risk.detail ? { blockerText: risk.detail } : null
       });
       return false;
     }
@@ -1814,8 +1824,14 @@ export class AutoExecutor {
 
     if (confirmOutcome.blocker) {
       const b = confirmOutcome.blocker;
+      const isQuotaWarning = b.kind === 'communication_quota_warning';
+      const postBtn = isQuotaWarning ? this.adapter.inspectActionButton?.() : null;
+      const quotaWarningBtnChanged = isQuotaWarning && postBtn?.status === 'already_communicated';
       const isDefiniteNotSent =
-        b.kind === 'communication_limit' || b.kind === 'login_required' || b.kind === 'resume_prompt';
+        b.kind === 'communication_limit' ||
+        (isQuotaWarning && !quotaWarningBtnChanged) ||
+        b.kind === 'login_required' ||
+        b.kind === 'resume_prompt';
       const fallbackStatus = isDefiniteNotSent ? JOB_STATUS.FAILED : JOB_STATUS.UNKNOWN_RESULT;
       await this._upsertRecordLocal({
         ...recordBase,
@@ -1829,14 +1845,27 @@ export class AutoExecutor {
         kind: b.kind || 'risk_control',
         title:
           b.kind === 'communication_limit'
-            ? '点击沟通后触发平台今日上限提示'
-            : '点击沟通后出现风控/异常弹窗',
+            ? '今日沟通已达平台上限'
+            : isQuotaWarning
+              ? '检测到 BOSS 剩余沟通额度提醒，已暂停'
+              : '点击沟通后出现风控/异常弹窗',
         what: b.message,
-        sentStatus: isDefiniteNotSent
-          ? '平台阻断了本次沟通，已标记为发送失败'
-          : '已点击发送但弹出风控/未知窗口，结果未知（已锁定禁止自动重发）',
-        nextStep: '请人工在 BOSS 页面核实沟通状态并处理弹窗后再决定是否继续',
-        level: 'error'
+        sentStatus:
+          b.kind === 'communication_limit'
+            ? '平台已达今日沟通上限，本次未向对方发送消息'
+            : isQuotaWarning && !quotaWarningBtnChanged
+              ? '平台弹出剩余额度提醒并拦截了本次点击，未向对方发送消息'
+              : isDefiniteNotSent
+                ? '平台阻断了本次沟通，已标记为发送失败'
+                : '已点击发送但弹出风控/未知窗口，结果未知（已锁定禁止自动重发）',
+        nextStep:
+          b.kind === 'communication_limit'
+            ? '今日平台沟通额度已用完，请明天再试，无需继续点击恢复'
+            : isQuotaWarning
+              ? '请在 BOSS 页面点击「确定/知道了」关闭提醒弹窗后，按需点击「恢复」继续执行'
+              : '请人工在 BOSS 页面核实沟通状态并处理弹窗后再决定是否继续',
+        level: isQuotaWarning && !quotaWarningBtnChanged ? 'warn' : 'error',
+        detail: b.detail ? { blockerText: b.detail } : null
       });
       return false;
     }
@@ -1951,14 +1980,26 @@ export class AutoExecutor {
     while (!signal.aborted && this.isActive()) {
       const risk = this.adapter.detectRiskOrBlocker();
       if (risk.blocked) {
+        const isQuotaWarning = risk.kind === 'communication_quota_warning';
         await this._tripBreaker({
           targetStatus: EXEC_STATUS.BLOCKED,
           kind: risk.kind || 'risk_control',
-          title: '等待详情加载期间检测到页面阻断提示',
+          title:
+            risk.kind === 'communication_limit'
+              ? '今日沟通已达平台上限'
+              : isQuotaWarning
+                ? '检测到 BOSS 剩余沟通额度提醒，已暂停'
+                : '等待详情加载期间检测到页面阻断提示',
           what: risk.message,
           sentStatus: '尚未发送，未向对方发出消息',
-          nextStep: '请手工处理页面验证或弹窗后再操作',
-          level: 'error'
+          nextStep:
+            risk.kind === 'communication_limit'
+              ? '今日平台沟通额度已用完，请明天再试，无需继续点击恢复'
+              : isQuotaWarning
+                ? '请在 BOSS 页面点击「确定/知道了」关闭提醒弹窗后，按需点击「恢复」继续执行'
+                : '请手工处理页面验证或弹窗后再操作',
+          level: isQuotaWarning ? 'warn' : 'error',
+          detail: risk.detail ? { blockerText: risk.detail } : null
         });
         return { ok: false, aborted: true, reason: risk.message };
       }

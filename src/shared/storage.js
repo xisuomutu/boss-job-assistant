@@ -12,7 +12,7 @@ import {
   STORAGE_KEYS,
   UI_THEMES
 } from './constants.js';
-import { clamp, deepClone, repairAliasMap } from './utils.js';
+import { clamp, deepClone, parseTimestampMs, repairAliasMap } from './utils.js';
 
 function getDefaultArea() {
   if (typeof chrome !== 'undefined' && chrome.storage?.local) {
@@ -350,7 +350,10 @@ export function createStorageAdapter(storageArea = null) {
     const logs = await getLogs();
     const cutoff = Date.now() - clamp(retentionDays, 1, 90, 14) * 86400000;
     const kept = logs
-      .filter((item) => (item?.timestamp || 0) >= cutoff)
+      .filter((item) => {
+        const ts = parseTimestampMs(item?.timestamp);
+        return Number.isFinite(ts) && ts >= cutoff;
+      })
       .slice(-HARD_LIMITS.MAX_LOGS_COUNT);
     if (kept.length !== logs.length) {
       await saveLogs(kept);

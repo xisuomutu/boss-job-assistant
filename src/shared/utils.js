@@ -260,25 +260,86 @@ function pad2(n) {
   return String(n).padStart(2, '0');
 }
 
+const LOCAL_DATETIME_RE =
+  /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d{1,3}))?)?)?$/;
+
+/**
+ * 将毫秒时间戳、Date 或本地可读时间字符串（YYYY-MM-DD HH:mm:ss）统一解析为毫秒数
+ * 解析失败返回 NaN
+ */
+export function parseTimestampMs(value) {
+  if (value === null || value === undefined || value === '') return Number.NaN;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : Number.NaN;
+  }
+  const str = String(value).trim();
+  if (!str) return Number.NaN;
+  if (/^-?\d+(?:\.\d+)?$/.test(str)) {
+    const num = Number(str);
+    return Number.isFinite(num) ? num : Number.NaN;
+  }
+  const m = str.match(LOCAL_DATETIME_RE);
+  if (m) {
+    const year = Number(m[1]);
+    const month = Number(m[2]) - 1;
+    const day = Number(m[3]);
+    const hour = m[4] !== undefined ? Number(m[4]) : 0;
+    const minute = m[5] !== undefined ? Number(m[5]) : 0;
+    const second = m[6] !== undefined ? Number(m[6]) : 0;
+    const ms = m[7] !== undefined ? Number(m[7].padEnd(3, '0')) : 0;
+    return new Date(year, month, day, hour, minute, second, ms).getTime();
+  }
+  return Date.parse(str);
+}
+
 /** 按本地时区格式化日期：YYYY-MM-DD */
 export function formatLocalDate(ts = Date.now()) {
-  const d = ts instanceof Date ? ts : new Date(ts);
-  if (Number.isNaN(d.getTime())) return '';
+  const ms = parseTimestampMs(ts);
+  if (!Number.isFinite(ms)) return '';
+  const d = new Date(ms);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
 /** 按本地时区格式化日期时间：YYYY-MM-DD HH:mm:ss */
 export function formatLocalDateTime(ts = Date.now()) {
-  const d = ts instanceof Date ? ts : new Date(ts);
-  if (Number.isNaN(d.getTime())) return '';
-  return `${formatLocalDate(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+  const ms = parseTimestampMs(ts);
+  if (!Number.isFinite(ms)) return '';
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 
 /** 按本地时区格式化文件名安全时间戳：YYYY-MM-DD_HH-mm-ss（无冒号，兼容 Windows/macOS/Linux） */
 export function formatFilenameTimestamp(ts = Date.now()) {
-  const d = ts instanceof Date ? ts : new Date(ts);
-  if (Number.isNaN(d.getTime())) return 'unknown';
-  return `${formatLocalDate(d)}_${pad2(d.getHours())}-${pad2(d.getMinutes())}-${pad2(d.getSeconds())}`;
+  const ms = parseTimestampMs(ts);
+  if (!Number.isFinite(ms)) return 'unknown';
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}_${pad2(d.getHours())}-${pad2(d.getMinutes())}-${pad2(d.getSeconds())}`;
+}
+
+/** 将单条运行日志格式化为可读导出结构（timestamp 转为 YYYY-MM-DD HH:mm:ss 并置顶） */
+export function formatLogEntryForExport(entry) {
+  if (!entry || typeof entry !== 'object') return entry;
+  const readableTime = formatLocalDateTime(entry.timestamp ?? entry.time) || String(entry.timestamp ?? '');
+  const ordered = {
+    timestamp: readableTime,
+    level: entry.level ?? 'info',
+    event: entry.event ?? '',
+    title: entry.title ?? '',
+    company: entry.company ?? '',
+    score: entry.score ?? null,
+    status: entry.status ?? null,
+    reason: entry.reason ?? '',
+    sessionId: entry.sessionId ?? null,
+    jobKey: entry.jobKey ?? null,
+    id: entry.id ?? '',
+    detail: entry.detail ?? null
+  };
+  for (const [k, v] of Object.entries(entry)) {
+    if (k === 'time' || Object.prototype.hasOwnProperty.call(ordered, k)) continue;
+    ordered[k] = v;
+  }
+  return ordered;
 }
 
 const MAX_DATA_URL_JSON_LENGTH = 1_500_000;

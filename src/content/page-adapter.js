@@ -13,6 +13,8 @@ import { cleanText, createScreenWakeLockController, isAllowedBossHost } from '..
 import { SELECTORS, findAll, findOne, isElementVisible } from './selectors.js';
 
 const COMM_LIMIT_KEYWORDS = Object.freeze([
+  '您已达到沟通上限',
+  '达到沟通上限',
   '沟通已达上限',
   '今日沟通次数已达上限',
   '今日沟通已达上限',
@@ -21,6 +23,197 @@ const COMM_LIMIT_KEYWORDS = Object.freeze([
   '沟通人数已达上限',
   '今日打招呼已达上限'
 ]);
+
+const COMM_LIMIT_PATTERNS = Object.freeze([
+  /您?(?:今日|今天)已(?:与|跟)\s*\d+\s*位\s*boss\s*沟通(?:[，,\s]*(?:休息一下|明天再来)|(?![^。！!]{0,24}(?:还剩|仅剩|剩余|还可)))/i,
+  /休息一下[，,\s]*明天再来/,
+  /(?:今日|今天)沟通(?:次数|人数)?已(?:达|达到)上限/
+]);
+
+const COMM_QUOTA_WARNING_PATTERNS = Object.freeze([
+  /(?:今日|今天)?(?:还剩|仅剩|剩余)\s*\d+\s*(?:位|个|次|份)?\s*(?:boss|老板)?(?:可沟通|可聊|可投|沟通机会|沟通次数|开聊)/i,
+  /(?:今日|今天)?还(?:可|能)(?:与|跟)?\s*\d+\s*(?:位|个)?\s*boss\s*沟通/i,
+  /您?(?:今日|今天)已(?:与|跟)\s*\d+\s*(?:位|个)?\s*boss\s*沟通[^。！!]{0,24}(?:还剩|仅剩|剩余|还可)/i,
+  /沟通(?:次数|额度|上限)(?:即将|快要)(?:用完|达到上限|达上限)/i
+]);
+
+/** 零 class 依赖文本锚点仅识别强特征风控词，避免误伤常规页面文案 */
+const STRICT_TEXT_ANCHOR_RISK_KEYWORDS = Object.freeze([
+  '安全验证',
+  '行为验证',
+  '滑块验证',
+  '滑动验证',
+  '拖动滑块',
+  '人机验证',
+  '异常访问',
+  '操作过于频繁',
+  '账号异常'
+]);
+
+const JOB_CONTENT_CONTAINER_CLASSES = new Set([
+  'job-detail-box',
+  'job-detail-container',
+  'job-detail-body',
+  'rec-job-list',
+  'job-list-box',
+  'job-card-box',
+  'job-card-wrapper',
+  'job-sec-text',
+  'chat-record'
+]);
+
+function isCommunicationLimitText(txt) {
+  if (!txt) return false;
+  if (COMM_LIMIT_KEYWORDS.some((kw) => txt.includes(kw))) return true;
+  if (COMM_QUOTA_WARNING_PATTERNS.some((re) => re.test(txt))) return false;
+  return COMM_LIMIT_PATTERNS.some((re) => re.test(txt));
+}
+
+function isCommunicationQuotaWarningText(txt) {
+  if (!txt) return false;
+  if (COMM_LIMIT_KEYWORDS.some((kw) => txt.includes(kw))) return false;
+  return COMM_QUOTA_WARNING_PATTERNS.some((re) => re.test(txt));
+}
+
+/** 统一根据弹窗/浮层文本分类阻断类型 */
+function classifyBlockerText(txt, { allowUnknown = false, strictRiskOnly = false } = {}) {
+  const clean = cleanText(txt);
+  if (!clean) return null;
+
+  if (isCommunicationLimitText(clean)) {
+    return {
+      blocked: true,
+      kind: 'communication_limit',
+      message: `检测到 BOSS 直聘提示「今日沟通已达上限」：${clean.slice(0, 80)}`,
+      detail: clean.slice(0, 120)
+    };
+  }
+
+  if (isCommunicationQuotaWarningText(clean)) {
+    return {
+      blocked: true,
+      kind: 'communication_quota_warning',
+      message: `检测到 BOSS 直聘剩余沟通额度提醒：${clean.slice(0, 80)}`,
+      detail: clean.slice(0, 120)
+    };
+  }
+
+  if (!strictRiskOnly && LOGIN_BLOCK_KEYWORDS.some((kw) => clean.includes(kw))) {
+    return {
+      blocked: true,
+      kind: 'login_required',
+      message: '检测到登录失效或登录弹窗，已暂停执行，请重新登录后再操作。',
+      detail: clean.slice(0, 120)
+    };
+  }
+
+  if (RESUME_PROMPT_KEYWORDS.some((kw) => clean.includes(kw))) {
+    return {
+      blocked: true,
+      kind: 'resume_prompt',
+      message: '检测到平台要求完善/上传简历弹窗，本插件不自动操作简历，已暂停执行。',
+      detail: clean.slice(0, 120)
+    };
+  }
+
+  const riskPool = strictRiskOnly ? STRICT_TEXT_ANCHOR_RISK_KEYWORDS : RISK_CONTROL_KEYWORDS;
+  const hitRisk = riskPool.find((kw) => clean.includes(kw));
+  if (hitRisk) {
+    return {
+      blocked: true,
+      kind: 'risk_control',
+      message: `检测到风控/验证提示（「${hitRisk}」），已立即熔断暂停，请人工确认页面状态。`,
+      detail: clean.slice(0, 120)
+    };
+  }
+
+  if (allowUnknown) {
+    return {
+      blocked: true,
+      kind: 'unknown_modal',
+      message: '检测到未知阻断弹窗，为防止误操作已自动暂停执行，请人工查看页面后决定是否恢复。',
+      detail: clean.slice(0, 120)
+    };
+  }
+
+  return null;
+}
+
+/** 判断节点是否位于职位列表/职位详情正文区域内（避免把岗位描述文本误判为平台弹窗） */
+function isInsideJobContentArea(el, win) {
+  if (!el) return false;
+  let selfPos = '';
+  try {
+    selfPos = el.style?.position || win?.getComputedStyle?.(el)?.position || '';
+  } catch {
+    selfPos = '';
+  }
+  if (selfPos === 'fixed') return false;
+
+  let cursor = el;
+  while (cursor) {
+    const classStr = typeof cursor.className === 'string' ? cursor.className : '';
+    if (classStr) {
+      const parts = classStr.split(/\s+/);
+      if (parts.some((cls) => JOB_CONTENT_CONTAINER_CLASSES.has(cls))) {
+        return true;
+      }
+    }
+    cursor = cursor.parentElement || null;
+  }
+  return false;
+}
+
+/** 零 class 依赖已知阻断弹窗文本锚点兜底（捕获 BOSS 自定义类名上限/额度提醒/风控弹窗） */
+function findKnownBlockerByTextAnchor(doc, win) {
+  const root = doc?.body || doc;
+  if (!root || typeof root.querySelectorAll !== 'function') return null;
+
+  let nodes = [];
+  try {
+    nodes = Array.from(root.querySelectorAll('div, section, article, aside, form, p'));
+  } catch {
+    return null;
+  }
+
+  const candidates = [];
+  for (const el of nodes) {
+    if (!el || el === doc.body || el === doc.documentElement) continue;
+    if (!isElementVisible(el, win)) continue;
+    if (isInsideJobContentArea(el, win)) continue;
+
+    // 跳过包裹了整个职位列表或详情区的页面根布局容器
+    if (
+      typeof el.querySelector === 'function' &&
+      el.querySelector('.job-card-box, .job-card-wrapper, .job-detail-box, .job-detail-container, .rec-job-list')
+    ) {
+      continue;
+    }
+
+    const txt = getElementText(el);
+    if (!txt || txt.length < 4 || txt.length > 400) continue;
+    if (isGreetSuccessModalElement(el)) continue;
+
+    const classified = classifyBlockerText(txt, { allowUnknown: false, strictRiskOnly: true });
+    if (classified) {
+      candidates.push({ el, len: txt.length, classified });
+    }
+  }
+
+  if (candidates.length === 0) return null;
+  const innermost = candidates.filter(
+    (item) =>
+      !candidates.some(
+        (other) =>
+          other.el !== item.el &&
+          typeof item.el.contains === 'function' &&
+          item.el.contains(other.el)
+      )
+  );
+  const pool = innermost.length > 0 ? innermost : candidates;
+  pool.sort((a, b) => a.len - b.len);
+  return pool[0].classified;
+}
 
 const LOGIN_BLOCK_KEYWORDS = Object.freeze([
   '请先登录',
@@ -374,50 +567,28 @@ export function detectRiskOrBlocker(doc = null, win = null) {
       continue;
     }
 
-    if (COMM_LIMIT_KEYWORDS.some((kw) => txt.includes(kw))) {
-      return {
-        blocked: true,
-        kind: 'communication_limit',
-        message: '检测到 BOSS 直聘提示「今日沟通次数已达上限」，已自动暂停执行。',
-        detail: txt.slice(0, 120)
-      };
+    const classified = classifyBlockerText(txt, { allowUnknown: true, strictRiskOnly: false });
+    if (classified) {
+      return classified;
     }
+  }
 
-    if (LOGIN_BLOCK_KEYWORDS.some((kw) => txt.includes(kw))) {
-      return {
-        blocked: true,
-        kind: 'login_required',
-        message: '检测到登录失效或登录弹窗，已暂停执行，请重新登录后再操作。',
-        detail: txt.slice(0, 120)
-      };
+  // C2. 检查可见轻提示 Toast（仅对明确命中上限/额度提醒/风控/登录/简历关键词的提示触发熔断）
+  const rawToasts = findAll(SELECTORS.modal.toasts, d, { visibleOnly: true, merge: true, win: w });
+  for (const toast of dedupeNestedElements(rawToasts)) {
+    if (isGreetSuccessModalElement(toast)) continue;
+    const txt = getElementText(toast);
+    if (!txt || txt.length > 400) continue;
+    const classified = classifyBlockerText(txt, { allowUnknown: false, strictRiskOnly: false });
+    if (classified) {
+      return classified;
     }
+  }
 
-    if (RESUME_PROMPT_KEYWORDS.some((kw) => txt.includes(kw))) {
-      return {
-        blocked: true,
-        kind: 'resume_prompt',
-        message: '检测到平台要求完善/上传简历弹窗，本插件不自动操作简历，已暂停执行。',
-        detail: txt.slice(0, 120)
-      };
-    }
-
-    const hitRisk = RISK_CONTROL_KEYWORDS.find((kw) => txt.includes(kw));
-    if (hitRisk) {
-      return {
-        blocked: true,
-        kind: 'risk_control',
-        message: `检测到风控/验证提示（「${hitRisk}」），已立即熔断暂停，请人工确认页面状态。`,
-        detail: txt.slice(0, 120)
-      };
-    }
-
-    // 未知阻断弹窗：为保障账号安全一律熔断暂停
-    return {
-      blocked: true,
-      kind: 'unknown_modal',
-      message: '检测到未知阻断弹窗，为防止误操作已自动暂停执行，请人工查看页面后决定是否恢复。',
-      detail: txt.slice(0, 120)
-    };
+  // C3. 零 class 依赖已知弹窗文本锚点兜底（覆盖 BOSS 新版自定义类名上限/120份剩余提醒/风控弹窗）
+  const anchorHit = findKnownBlockerByTextAnchor(d, w);
+  if (anchorHit) {
+    return anchorHit;
   }
 
   // D. 检查是否存在无伴随成功弹窗的未知遮罩层
@@ -442,20 +613,9 @@ export function detectRiskOrBlocker(doc = null, win = null) {
   );
   if (!hasNormalContent && d.body) {
     const bodyText = getElementText(d.body);
-    if (COMM_LIMIT_KEYWORDS.some((kw) => bodyText.includes(kw))) {
-      return {
-        blocked: true,
-        kind: 'communication_limit',
-        message: '页面提示今日沟通次数已达上限，已暂停执行。'
-      };
-    }
-    const hitBodyRisk = RISK_CONTROL_KEYWORDS.find((kw) => bodyText.includes(kw));
-    if (hitBodyRisk) {
-      return {
-        blocked: true,
-        kind: 'risk_control',
-        message: `页面出现异常/验证提示（「${hitBodyRisk}」），已暂停执行，请人工处理。`
-      };
+    const bodyClassified = classifyBlockerText(bodyText, { allowUnknown: false, strictRiskOnly: false });
+    if (bodyClassified) {
+      return bodyClassified;
     }
   }
 
@@ -699,7 +859,8 @@ export function inspectActionButton(doc = null, win = null) {
     const isDisabled =
       Boolean(target.disabled) ||
       target.getAttribute?.('aria-disabled') === 'true' ||
-      target.classList?.contains('disabled');
+      target.classList?.contains('disabled') ||
+      target.classList?.contains('is-disabled');
     if (isDisabled) {
       return {
         status: 'disabled',
@@ -1299,6 +1460,19 @@ export function collectDomDiagnostics(doc = null, win = null) {
     }
   }
 
+  const visibleToasts = findAll(SELECTORS.modal.toasts, d, {
+    visibleOnly: true,
+    merge: true,
+    win: w
+  });
+  const visibleToastSnippets = [];
+  for (const toast of visibleToasts.slice(0, 3)) {
+    const snippet = getElementText(toast).slice(0, 60);
+    if (snippet && !visibleToastSnippets.includes(snippet)) {
+      visibleToastSnippets.push(snippet);
+    }
+  }
+
   const greetModal = findGreetSuccessModal(d, w);
   const bodyText = getElementText(d.body);
   const bodyHasGreetSuccessText = SELECTORS.modal.greetSuccessTexts.some((t) =>
@@ -1327,6 +1501,7 @@ export function collectDomDiagnostics(doc = null, win = null) {
     actionButtonDetails,
     visibleDialogCount: visibleDialogs.length,
     visibleDialogSnippets,
+    visibleToastSnippets,
     bodyHasGreetSuccessText,
     greetModalFound: Boolean(greetModal.found),
     greetModalStayButtonFound: Boolean(greetModal.stayButton),

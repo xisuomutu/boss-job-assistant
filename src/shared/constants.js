@@ -3,7 +3,7 @@
  * 纯原生 ESM，零外部依赖，兼容浏览器扩展与 Node.js 单测环境
  */
 
-export const APP_VERSION = '1.2.2';
+export const APP_VERSION = '1.2.3';
 
 /** 允许运行的 BOSS 直聘域名后缀 */
 export const ALLOWED_HOST_SUFFIXES = Object.freeze(['zhipin.com', 'boss.cn']);
@@ -200,11 +200,14 @@ export const RISK_CONTROL_KEYWORDS = Object.freeze([
   '操作频繁',
   '账号异常',
   '风险提示',
+  '您已达到沟通上限',
+  '达到沟通上限',
   '沟通已达上限',
   '今日沟通次数已达上限',
   '今日沟通已达上限',
   '沟通次数已用完',
   '开聊次数已达上限',
+  '休息一下，明天再来',
   '请先登录',
   '登录已过期',
   '登录失效',

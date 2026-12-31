@@ -224,8 +224,13 @@ export const SELECTORS = Object.freeze({
       '.dialog-container',
       '.dialog-con',
       '.boss-popup',
+      '.boss-popup__wrapper',
       '.boss-dialog',
+      '.boss-dialog__wrapper',
+      '.boss-modal',
       '.el-dialog',
+      '.el-message-box__wrapper',
+      '.el-message-box',
       '.ant-modal',
       '[role="dialog"]',
       '[role="alertdialog"]',
@@ -236,6 +241,15 @@ export const SELECTORS = Object.freeze({
       '.geetest_panel',
       '.nc-container',
       '.security-check'
+    ],
+    toasts: [
+      '.boss-toast',
+      '.toast-box',
+      '.toast-wrap',
+      '.toast-message',
+      '.el-message',
+      '.ant-message-notice',
+      '[role="alert"]'
     ],
     overlays: [
       '.dialog-layer',
